@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     agmarknet_resource_id: str = "9ef84268-d588-465a-a308-a864a43d0070"
 
     # Assistant (phase 1). Without a key the chat endpoints answer 503 "not configured".
+    tavily_api_key: str = ""  # web search through MCP (mcp_client.py); optional
     openai_api_key: str = ""
     assistant_model: str = "gpt-6.2-sol"        # composer: writes the answer
     assistant_fast_model: str = "gpt-5.4-mini"  # gatekeeper and tool agents: cheap, good at picking tools
