@@ -68,8 +68,8 @@ def get_models() -> Models | None:
     from langchain_openai import ChatOpenAI
     key = settings.openai_api_key.strip()
     return Models(
-        fast=ChatOpenAI(model=settings.assistant_fast_model, api_key=key, temperature=0, timeout=45, max_retries=2),
-        main=ChatOpenAI(model=settings.assistant_model, api_key=key, temperature=0, timeout=60, max_retries=2),
+        fast=ChatOpenAI(model=settings.assistant_fast_model, api_key=key, timeout=45, max_retries=2),
+        main=ChatOpenAI(model=settings.assistant_model, api_key=key, timeout=60, max_retries=2),
     )
 
 

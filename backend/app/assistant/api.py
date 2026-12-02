@@ -1,4 +1,5 @@
 import json
+import logging
 import queue
 import threading
 from datetime import timedelta
@@ -17,6 +18,7 @@ from ..models import AssistantMessage as M, AssistantSession as S, User, utcnow
 import agents_backend as agents  # lives next to app.py in the repository root
 from agents_backend import Models, get_models
 
+log = logging.getLogger("assistant")
 router = APIRouter(prefix="/api/assistant")
 Db = Annotated[Session, Depends(get_db)]
 Me = Annotated[User, Depends(current_user)]
@@ -102,6 +104,7 @@ def chat(body: ChatIn, db: Db, user: Me, models: Annotated[Models | None, Depend
                     work.commit()
                     q.put(("answer", {"text": turn.answer, "sources": turn.sources, "unverified": turn.unverified}))
                 except Exception:  # model/network failure: tell the user, keep the server healthy
+                    log.exception("assistant turn failed")  # the real cause goes to the server log, never to the browser
                     q.put(("error", {"message": "The assistant could not answer right now. Please try again."}))
             q.put(("done", {}))
 
