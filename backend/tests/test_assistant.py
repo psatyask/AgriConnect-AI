@@ -208,3 +208,47 @@ def test_history_is_sent_back_on_the_next_message(client, use_llm, prices):
     sid = next(d["id"] for e, d in events(chat(client, "first question")) if e == "session")
     events(chat(client, "second question", session_id=sid))
     assert "first question" in m.fast.seen[1] and "First reply." in m.fast.seen[1]
+
+
+# ---- research agent (web search and weather through MCP) ----
+GATE_RESEARCH = '{"on_topic": true, "agents": ["research_agent"], "reply": ""}'
+
+
+def test_weather_question_uses_the_research_agent_and_is_labelled(client, use_llm, monkeypatch):
+    import agents_backend
+    monkeypatch.setattr(agents_backend, "_run_research", lambda name, args: {
+        "data": [{"type": "text", "text": '{"place": "Guntur", "current": {"temperature_2m": 31.4}}'}], "sources": ["Weather (Open-Meteo)"]})
+    login(client)
+    m = use_llm([GATE_RESEARCH, call("weather_current", place="Guntur"), "Weather found."],
+                ["Weather in Guntur is 31.4 C right now."])
+    ev = events(chat(client, "weather in Guntur?"))
+    answer = next(d for e, d in ev if e == "answer")
+    assert answer["unverified"] == [] and answer["sources"] == [{"source": "Weather (Open-Meteo)"}]
+    assert "31.4" in m.main.seen[0] and "Weather and web results" in m.main.seen[0]
+
+
+def test_invented_weather_figure_is_still_caught(client, use_llm, monkeypatch):
+    import agents_backend
+    monkeypatch.setattr(agents_backend, "_run_research", lambda n, a: {"data": "31.4 C", "sources": ["Weather (Open-Meteo)"]})
+    login(client)
+    use_llm([GATE_RESEARCH, call("weather_current", place="Guntur"), "ok"], ["It is 45.2 C."] * 3)
+    assert next(d for e, d in events(chat(client)) if e == "answer")["unverified"] == ["45.2"]
+
+
+def test_research_failure_is_an_error_result_not_a_crash(client, use_llm, monkeypatch):
+    import agents_backend
+    monkeypatch.setattr(agents_backend, "_run_research", lambda n, a: {"error": "RuntimeError: TAVILY_API_KEY is missing"})
+    login(client)
+    m = use_llm([GATE_RESEARCH, call("web_search", query="tomato news"), "Search unavailable."], ["Web search is not available right now."])
+    answer = next(d for e, d in events(chat(client)) if e == "answer")
+    assert answer["sources"] == [] and "TAVILY_API_KEY" in m.fast.seen[2]
+
+
+def test_research_agent_cannot_read_prices_and_price_agent_cannot_search(client, use_llm, prices):
+    login(client)
+    m = use_llm([GATE_RESEARCH, call("get_prices", commodity="tomato"), "no"], ["I could not check prices that way."])
+    events(chat(client))
+    assert "tool not available to this agent" in m.fast.seen[2]
+    m = use_llm([GATE_PRICE, call("web_search", query="x"), "no"], ["Nothing."])
+    events(chat(client))
+    assert "tool not available to this agent" in m.fast.seen[2]

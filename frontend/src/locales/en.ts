@@ -361,7 +361,7 @@ const en = {
     sources: 'Source',
     limits: 'Answers come from reported prices only. They are not advice or a guaranteed selling price.',
     delete: 'Delete chat {{title}}',
-    tool: {list_markets: 'Listing markets', get_prices: 'Reading prices', compare_markets: 'Comparing markets', price_history: 'Reading price history', get_forecast: 'Checking forecast', get_signal: 'Checking direction lean', list_signals: 'Listing direction leans'},
+    tool: {list_markets: 'Listing markets', get_prices: 'Reading prices', compare_markets: 'Comparing markets', price_history: 'Reading price history', get_forecast: 'Checking forecast', get_signal: 'Checking direction lean', list_signals: 'Listing direction leans', web_search: 'Searching the web', weather_current: 'Checking weather', weather_forecast: 'Checking weather forecast'},
   },
   units: {
     kg: 'kg',

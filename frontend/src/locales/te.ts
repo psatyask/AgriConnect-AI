@@ -363,7 +363,7 @@ const te: Messages = {
     sources: 'మూలం',
     limits: 'సమాధానాలు నమోదైన ధరల నుండి మాత్రమే. ఇవి సలహా కాదు, అమ్మకం ధరకు హామీ కాదు.',
     delete: 'చాట్ {{title}} తొలగించండి',
-    tool: {list_markets: 'మార్కెట్లను చూస్తోంది', get_prices: 'ధరలు చదువుతోంది', compare_markets: 'మార్కెట్లను పోలుస్తోంది', price_history: 'ధరల చరిత్ర చదువుతోంది', get_forecast: 'అంచనా చూస్తోంది', get_signal: 'దిశ సూచన చూస్తోంది', list_signals: 'దిశ సూచనలు చూస్తోంది'},
+    tool: {list_markets: 'మార్కెట్లను చూస్తోంది', get_prices: 'ధరలు చదువుతోంది', compare_markets: 'మార్కెట్లను పోలుస్తోంది', price_history: 'ధరల చరిత్ర చదువుతోంది', get_forecast: 'అంచనా చూస్తోంది', get_signal: 'దిశ సూచన చూస్తోంది', list_signals: 'దిశ సూచనలు చూస్తోంది', web_search: 'వెబ్‌లో వెతుకుతోంది', weather_current: 'వాతావరణం చూస్తోంది', weather_forecast: 'వాతావరణ అంచనా చూస్తోంది'},
   },
   units: {
     kg: 'కిలో',
