@@ -1,0 +1,73 @@
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { AppProviders } from '../context/AppProviders'
+import { Assistant } from '../pages/Assistant'
+
+const ME = { id: '1', email: 'a@x.com', name: 'A', picture: null, role: 'farmer' }
+const sse = (events: [string, unknown][]) => events.map(([e, d]) => `event: ${e}\ndata: ${JSON.stringify(d)}\n\n`).join('')
+
+function mockApi(opts: { me?: unknown; configured?: boolean; chat?: string }) {
+  const calls: { url: string; body?: string }[] = []
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    calls.push({ url, body: init?.body as string | undefined })
+    const json = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body }) as Response
+    if (url === '/api/auth/me') return opts.me ? json(200, opts.me) : json(401, {})
+    if (url === '/api/config') return json(200, { googleClientId: null })
+    if (url === '/api/assistant/status') return json(200, { configured: opts.configured ?? true, daily_limit: 60 })
+    if (url === '/api/assistant/sessions') return json(200, [])
+    if (url === '/api/assistant/chat') {
+      const enc = new TextEncoder().encode(opts.chat ?? '')
+      let sent = false
+      return { ok: true, status: 200, body: { getReader: () => ({ read: async () => (sent ? { done: true, value: undefined } : ((sent = true), { done: false, value: enc })) }) } } as unknown as Response
+    }
+    return json(404, {})
+  }))
+  return calls
+}
+const page = () => render(<AppProviders><MemoryRouter><Assistant /></MemoryRouter></AppProviders>)
+
+beforeEach(() => { window.localStorage.clear() })
+afterEach(() => { vi.unstubAllGlobals() })
+
+test('signed-out visitors are asked to sign in and no chat box is shown', async () => {
+  mockApi({})
+  page()
+  expect(await screen.findByText(/sign in to use the assistant/i)).toBeInTheDocument()
+  expect(screen.queryByRole('textbox')).toBeNull()
+})
+
+test('when the server has no model key it says so instead of showing a broken chat', async () => {
+  mockApi({ me: ME, configured: false })
+  page()
+  expect(await screen.findByText(/not switched on for this server/i)).toBeInTheDocument()
+  expect(screen.queryByRole('textbox')).toBeNull()
+})
+
+test('a question shows tool chips while working, then the answer with its source', async () => {
+  const calls = mockApi({ me: ME, chat: sse([['session', { id: 7 }], ['tool', { name: 'compare_markets', input: {} }],
+    ['answer', { text: 'Guntur is cheapest at 2,200 INR per quintal.', sources: [{ source: 'Agmarknet (Government of India)' }], unverified: [] }], ['done', {}]]) })
+  page()
+  await userEvent.type(await screen.findByRole('textbox'), 'cheapest tomato?{Enter}')
+  expect(await screen.findByText(/Guntur is cheapest/)).toBeInTheDocument()
+  expect(screen.getByText(/Agmarknet \(Government of India\)/)).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).toBeNull()
+  const sent = JSON.parse(calls.find((c) => c.url === '/api/assistant/chat')!.body!)
+  expect(sent).toMatchObject({ message: 'cheapest tomato?', country: 'IN', session_id: null })
+})
+
+test('figures the server could not match to data are flagged to the reader', async () => {
+  mockApi({ me: ME, chat: sse([['answer', { text: 'It will hit 3,100.', sources: [], unverified: ['3,100'] }], ['done', {}]]) })
+  page()
+  await userEvent.type(await screen.findByRole('textbox'), 'price?{Enter}')
+  expect(await screen.findByRole('alert')).toHaveTextContent('3,100')
+})
+
+test('a server error is shown and the box is usable again', async () => {
+  mockApi({ me: ME, chat: sse([['error', { message: 'The assistant could not answer right now. Please try again.' }], ['done', {}]]) })
+  page()
+  await userEvent.type(await screen.findByRole('textbox'), 'hi there{Enter}')
+  expect(await screen.findByRole('alert')).toHaveTextContent(/could not answer/)
+  await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled())
+})

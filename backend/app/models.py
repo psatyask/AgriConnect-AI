@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from datetime import date
 
-from sqlalchemy import Boolean, Date, DateTime, Enum, Float, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Date, DateTime, Enum, Float, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -166,4 +166,32 @@ class SignalEvidence(Base):
     tests: Mapped[int] = mapped_column(Integer)                    # price moves scored
     passes: Mapped[bool] = mapped_column(Boolean)
     evaluated_through: Mapped[date] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AssistantSession(Base):
+    """One chat. Owned by one user; other users get a 404."""
+
+    __tablename__ = "assistant_sessions"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    country: Mapped[str] = mapped_column(String(2))
+    title: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AssistantMessage(Base):
+    __tablename__ = "assistant_messages"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    session_id: Mapped[int] = mapped_column(ForeignKey("assistant_sessions.id", ondelete="CASCADE"), index=True)
+    role: Mapped[str] = mapped_column(String(10))            # user | assistant
+    content: Mapped[str] = mapped_column(Text)
+    tools: Mapped[list | None] = mapped_column(JSON, nullable=True)       # which tools ran (name + arguments), for transparency
+    sources: Mapped[list | None] = mapped_column(JSON, nullable=True)     # what the numbers came from (label + report date)
+    unverified: Mapped[list | None] = mapped_column(JSON, nullable=True)  # figures the grounding check could not match to data
+    tokens_in: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    tokens_out: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

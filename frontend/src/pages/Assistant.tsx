@@ -1,42 +1,119 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useRegion } from '../context/RegionContext'
 import { useLanguage } from '../context/LanguageContext'
+import { useAuth } from '../context/AuthContext'
 import { getDemo } from '../data/demo'
+import { assistantStatus, deleteSession, listSessions, loadSession, streamChat, type ChatMessage } from '../api/assistant'
 import { Card, DemoBadge, EmptyRegion, btnPrimary } from '../components/ui'
+
+const TOOL_KEYS = ['list_markets', 'get_prices', 'compare_markets', 'price_history', 'get_forecast', 'get_signal', 'list_signals']
 
 export function Assistant() {
   const { t } = useTranslation()
   const { region } = useRegion()
   const { language } = useLanguage()
-  const demo = getDemo(region.code)
-  const q = demo?.questions ?? []
+  const { user, loading } = useAuth()
+  const qc = useQueryClient()
+  const status = useQuery({ queryKey: ['assistant-status', user?.id], queryFn: assistantStatus, enabled: !!user, retry: false })
+  const sessions = useQuery({ queryKey: ['assistant-sessions', user?.id], queryFn: listSessions, enabled: !!user, retry: false })
+  const [sid, setSid] = useState<number | null>(null)
+  const [msgs, setMsgs] = useState<ChatMessage[]>([])
+  const [live, setLive] = useState<string[]>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [text, setText] = useState('')
+  const end = useRef<HTMLDivElement>(null)
+  useEffect(() => { end.current?.scrollIntoView?.({ block: 'end' }) }, [msgs, live])
+
+  const reset = () => { setSid(null); setMsgs([]); setError(''); setLive([]) }
+  useEffect(reset, [region.code])
+
+  const send = useCallback(async (message: string) => {
+    const m = message.trim()
+    if (!m || busy) return
+    setBusy(true); setError(''); setLive([]); setText('')
+    setMsgs((x) => [...x, { role: 'user', content: m }])
+    await streamChat({ message: m, country: region.code, language: language.code, session_id: sid }, {
+      onSession: setSid,
+      onTool: (tool) => setLive((x) => [...x, tool.name]),
+      onAnswer: (a) => setMsgs((x) => [...x, { role: 'assistant', content: a.text, sources: a.sources, unverified: a.unverified }]),
+      onError: setError,
+    }).catch(() => setError(t('assistant.failed')))
+    setBusy(false); setLive([])
+    qc.invalidateQueries({ queryKey: ['assistant-sessions'] })
+  }, [busy, region.code, language.code, sid, qc, t])
+
+  const open = async (id: number) => { const s = await loadSession(id); setSid(id); setMsgs(s.messages); setError('') }
+  const remove = async (id: number) => { await deleteSession(id); if (id === sid) reset(); qc.invalidateQueries({ queryKey: ['assistant-sessions'] }) }
+  const toolLabel = (n: string) => (TOOL_KEYS.includes(n) ? t(`assistant.tool.${n}`) : n)
+
+  const body = loading ? null : !user ? (
+    <p className="text-sm">{t('assistant.signIn')} <Link className="underline" to="/login">{t('nav.login')}</Link></p>
+  ) : status.data && !status.data.configured ? (
+    <p className="rounded-xl border p-4 text-sm" style={{ borderColor: 'var(--border)' }}>{t('assistant.notConfigured')}</p>
+  ) : (
+    <>
+      <div className="flex-1 space-y-3 overflow-y-auto" aria-live="polite">
+        {msgs.length === 0 && (
+          <div className="space-y-3">
+            <p className="text-sm" style={{ color: 'var(--muted)' }}>{t('assistant.intro')}</p>
+            <div className="flex flex-wrap gap-2">
+              {(['q1', 'q2', 'q3'] as const).map((k) => (
+                <button key={k} type="button" onClick={() => send(t(`assistant.${k}`))} className="rounded-full border px-3 py-1 text-xs" style={{ borderColor: 'var(--border)' }}>{t(`assistant.${k}`)}</button>
+              ))}
+            </div>
+          </div>
+        )}
+        {msgs.map((m, i) => m.role === 'user' ? (
+          <div key={i} className="ml-auto w-fit max-w-[85%] rounded-2xl bg-forest px-4 py-3 text-sm text-white">{m.content}</div>
+        ) : (
+          <div key={i} className="max-w-[90%] rounded-2xl p-4 text-sm" style={{ background: 'var(--bg)' }}>
+            <p className="whitespace-pre-wrap">{m.content}</p>
+            {m.unverified && m.unverified.length > 0 && (
+              <p role="alert" className="mt-2 text-xs" style={{ color: 'var(--down)' }}>{t('assistant.unverified', { figures: m.unverified.join(', ') })}</p>
+            )}
+            {m.sources && m.sources.length > 0 && <p className="mt-2 text-xs" style={{ color: 'var(--muted)' }}>{t('assistant.sources')}: {m.sources.map((s) => s.source).join('; ')}</p>}
+          </div>
+        ))}
+        {busy && (
+          <div className="max-w-[90%] rounded-2xl p-4 text-sm" style={{ background: 'var(--bg)' }}>
+            {live.map((n, i) => <span key={i} className="mr-2 inline-block rounded-full border px-2 py-0.5 text-xs" style={{ borderColor: 'var(--border)' }}>{toolLabel(n)}</span>)}
+            <span style={{ color: 'var(--muted)' }}>{t('assistant.working')}</span>
+          </div>
+        )}
+        {error && <p role="alert" className="text-sm" style={{ color: 'var(--down)' }}>{error}</p>}
+        <div ref={end} />
+      </div>
+      <p className="text-xs" style={{ color: 'var(--muted)' }}>{t('assistant.limits')}</p>
+      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void send(text) }}>
+        <input value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} disabled={busy}
+          className="min-h-11 flex-1 rounded-xl border bg-transparent px-3 text-sm" style={{ borderColor: 'var(--border)' }}
+          placeholder={t('pages.askPlaceholder')} aria-label={t('pages.askPlaceholder')} />
+        <button className={btnPrimary} disabled={busy || !text.trim()}>{t('pages.send')}</button>
+      </form>
+    </>
+  )
+
   return (
     <main className="mx-auto grid max-w-6xl gap-5 px-4 py-8 md:grid-cols-[240px_1fr]">
       <Card className="h-fit space-y-2">
-        <button className={`${btnPrimary} w-full`}>+ {t('pages.newChat')}</button>
-        {q.slice(0, 2).map((s) => <div key={s} className="truncate rounded-lg bg-brand/10 px-3 py-2 text-sm">{s}</div>)}
+        <button type="button" className={`${btnPrimary} w-full`} onClick={reset}>+ {t('pages.newChat')}</button>
+        {(sessions.data ?? []).map((s) => (
+          <div key={s.id} className={`flex items-center gap-1 rounded-lg px-3 py-2 text-sm ${s.id === sid ? 'bg-brand/10' : ''}`}>
+            <button type="button" className="min-w-0 flex-1 truncate text-left" onClick={() => open(s.id)}>{s.title}</button>
+            <button type="button" aria-label={t('assistant.delete', { title: s.title })} className="text-xs opacity-60" onClick={() => remove(s.id)}>✕</button>
+          </div>
+        ))}
       </Card>
       <Card className="flex min-h-[520px] flex-col gap-4">
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="rounded-lg border px-2 py-1" style={{ borderColor: 'var(--border)' }}>{region.flag} {region.code}</span>
-          <span className="rounded-lg border px-2 py-1" style={{ borderColor: 'var(--border)' }}>{language.native}</span><DemoBadge label={t('demo.badge')} />
+          <span className="rounded-lg border px-2 py-1" style={{ borderColor: 'var(--border)' }}>{language.native}</span>
         </div>
-        {demo ? (
-          <>
-            <div className="self-end rounded-2xl bg-forest px-4 py-3 text-sm text-white">{q[0]}</div>
-            <div className="max-w-[85%] rounded-2xl p-4 text-sm" style={{ background: 'var(--bg)' }}>
-              <p className="mb-2 text-xs" style={{ color: 'var(--muted)' }}>▸ Market Agent retrieved reports · ▸ Forecast Agent called the model · ▸ Verification Agent checked freshness</p>
-              <p>{t('pages.shell')}</p>
-              <p className="mt-2 text-xs" style={{ color: 'var(--muted)' }}>{t('pages.limits')} Sources and uncertainty appear here.</p>
-            </div>
-          </>
-        ) : <EmptyRegion />}
-        <div className="mt-auto flex flex-wrap gap-2">{q.map((s) => <span key={s} className="rounded-full border px-3 py-1 text-xs" style={{ borderColor: 'var(--border)' }}>{s}</span>)}</div>
-        <form className="flex gap-2" onSubmit={(e) => e.preventDefault()}>
-          <input className="min-h-11 flex-1 rounded-xl border bg-transparent px-3 text-sm" style={{ borderColor: 'var(--border)' }}
-            placeholder={t('pages.askPlaceholder')} aria-label={t('pages.askPlaceholder')} />
-          <button className={btnPrimary}>{t('pages.send')}</button>
-        </form>
+        {body}
       </Card>
     </main>
   )

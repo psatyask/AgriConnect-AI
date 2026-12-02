@@ -14,7 +14,8 @@ The idea is simple: a farmer or buyer should be able to see what a crop is actua
 | **US forecasting** | **Real, and honest.** 7-day price forecasts are tested and, on this data, none pass, so the app says "No forecast" and why |
 | **Direction signal** | **Real.** An offline gradient-boosting model that tells you which way a price is likelier to go *if* it moves; shown for the 33 of 66 products where it proved itself on unseen dates |
 | India market prices | Loader built and tested; live data is parked for now, so India pages show clearly labelled demo content |
-| Marketplace listings, news ticker, AI assistant preview, knowledge graph | Demo content, labelled **DEMO** (later phases) |
+| Marketplace listings, news ticker, knowledge graph | Demo content, labelled **DEMO** (later phases) |
+| AI assistant (Price + Forecast tools, number check, saved chats) | Real data, needs `ANTHROPIC_API_KEY` |
 
 Rule we hold ourselves to: **no invented data in the app.** Anything not backed by a real source is labelled demo. Test fixtures are the only made-up numbers, and the app never loads them.
 
@@ -28,10 +29,11 @@ Rule we hold ourselves to: **no invented data in the app.** Anything not backed 
 4. [Why XGBoost and LightGBM](#why-xgboost-and-lightgbm)
 5. [Metrics and results](#metrics-and-results)
 6. [How to read the app's forecast and signal](#how-to-read-the-apps-forecast-and-signal)
-7. [Data sources and commands](#data-sources-and-commands)
-8. [Architecture](#architecture)
-9. [Testing](#testing)
-10. [Known gaps and roadmap](#known-gaps-and-roadmap)
+7. [The AI assistant](#the-ai-assistant-phase-1)
+8. [Data sources and commands](#data-sources-and-commands)
+9. [Architecture](#architecture)
+10. [Testing](#testing)
+11. [Known gaps and roadmap](#known-gaps-and-roadmap)
 
 ---
 
@@ -201,6 +203,15 @@ Endpoints:
 - `GET /api/prices/summary?country=US` real counts (cached for 10 minutes)
 
 ---
+
+## The AI assistant (phase 1)
+
+The Assistant page answers questions about prices, markets, forecasts and direction leans. It does not answer from memory: the model can only call seven read-only tools (`list_markets`, `get_prices`, `compare_markets`, `price_history`, `get_forecast`, `get_signal`, `list_signals`) over the same tables the site shows. Before an answer is shown, code checks that every price-like figure appears in a tool result; if not, the model is told to rewrite (twice at most), and if it still cannot, the answer is shown with a warning naming the figures. The answer is held until that check finishes, so you never see an unchecked number appear and then change.
+
+- Needs sign-in. Chats are private per user, history is kept, there is a daily message limit (`ASSISTANT_DAILY_LIMIT`, default 60).
+- Needs `ANTHROPIC_API_KEY` in `.env`. Without it the page says the assistant is not switched on; nothing is faked.
+- Tests use a scripted fake model, so they run offline and cost nothing. They check the tools read real tables, invented figures are caught, chats stay private, and limits hold.
+- Next phases (see `docs/DEVELOPMENT_PLAN.md`): separate Price and Forecast agents with a supervisor, an evaluation set, then document knowledge and web research.
 
 ## Data sources and commands
 

@@ -24,6 +24,12 @@ class Settings(BaseSettings):
     # data.gov.in resource id of the Agmarknet daily price dataset; confirm with `ingest probe`.
     agmarknet_resource_id: str = "9ef84268-d588-465a-a308-a864a43d0070"
 
+    # Assistant (phase 1). Without a key the chat endpoints answer 503 "not configured".
+    anthropic_api_key: str = ""
+    assistant_model: str = "claude-sonnet-5-5"
+    assistant_fast_model: str = "claude-haiku-5-5"
+    assistant_daily_limit: int = 60  # messages per user per day
+
     @field_validator("database_url")
     @classmethod
     def use_psycopg3_driver(cls, v: str) -> str:
@@ -36,6 +42,11 @@ class Settings(BaseSettings):
     @property
     def origins(self) -> list[str]:
         return [o.strip() for o in self.allowed_origins.split(",") if o.strip()]
+
+    @property
+    def assistant_configured(self) -> bool:
+        v = self.anthropic_api_key.strip()
+        return bool(v) and not v.startswith("your-")
 
     @property
     def google_configured(self) -> bool:
