@@ -3,9 +3,12 @@ import json
 from datetime import timedelta
 
 import pytest
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
 
 from app.assistant import grounding
-from app.assistant.llm import Reply, get_llm
+from agents_backend import Models, get_models
 from app.db import SessionLocal
 from app.main import app
 from app.models import PriceObservation, utcnow
@@ -13,33 +16,43 @@ from app.models import PriceObservation, utcnow
 PW = "correct horse battery"
 
 
-class FakeLLM:
-    """Plays a list of replies in order and records what it was sent."""
+class FakeChat(BaseChatModel):
+    """Plays scripted replies in order and records the messages it was sent. bind_tools is a no-op."""
 
-    def __init__(self, *replies):
-        self.replies, self.calls = list(replies), []
+    script: list = []
+    seen: list = []
 
-    def complete(self, system, messages, tools, max_tokens=1200):
-        self.calls.append({"system": system, "messages": json.loads(json.dumps(messages, default=str)), "tools": tools})
-        return self.replies.pop(0)
+    @property
+    def _llm_type(self) -> str:
+        return "fake"
+
+    def bind_tools(self, tools, **kw):
+        return self
+
+    def _generate(self, messages, stop=None, run_manager=None, **kw):
+        self.seen.append("\n".join(str(m.content) for m in messages))
+        m = self.script.pop(0)
+        if isinstance(m, str):
+            m = AIMessage(m, usage_metadata={"input_tokens": 10, "output_tokens": 5, "total_tokens": 15})
+        return ChatResult(generations=[ChatGeneration(message=m)])
+
+
+GATE_PRICE = '{"on_topic": true, "agents": ["price"], "reply": ""}'
+GATE_FORECAST = '{"on_topic": true, "agents": ["forecast"], "reply": ""}'
 
 
 def call(name, **inp):
-    return Reply("", [{"id": "t1", "name": name, "input": inp}], [{"type": "tool_use", "id": "t1", "name": name, "input": inp}], 10, 5)
-
-
-def say(text):
-    return Reply(text, [], [{"type": "text", "text": text}], 20, 8)
+    return AIMessage("", tool_calls=[{"id": "t1", "name": name, "args": inp}])
 
 
 @pytest.fixture
 def use_llm():
-    def _use(*replies):
-        fake = FakeLLM(*replies)
-        app.dependency_overrides[get_llm] = lambda: fake
-        return fake
+    def _use(fast: list, main: list):
+        models = Models(fast=FakeChat(script=list(fast), seen=[]), main=FakeChat(script=list(main), seen=[]))
+        app.dependency_overrides[get_models] = lambda: models
+        return models
     yield _use
-    app.dependency_overrides.pop(get_llm, None)
+    app.dependency_overrides.pop(get_models, None)
 
 
 @pytest.fixture
@@ -88,47 +101,75 @@ def test_needs_sign_in_and_a_configured_model(client, use_llm):
 
 def test_answer_comes_from_tools_and_is_saved(client, use_llm, prices):
     login(client)
-    fake = use_llm(call("compare_markets", commodity="tomato"),
-                   say("Guntur is cheapest at 2,200 INR per quintal; Kurnool is 2,450. The spread is 250."))
-    r = chat(client)
-    ev = events(r)
+    m = use_llm([GATE_PRICE, call("compare_markets", commodity="tomato"), "Found two markets."],
+                ["Guntur is cheapest at 2,200 INR per quintal; Kurnool is 2,450. The spread is 250."])
+    ev = events(chat(client))
     names = [e for e, _ in ev]
     assert names[0] == "session" and names[-1] == "done" and "tool" in names
     answer = next(d for e, d in ev if e == "answer")
     assert answer["unverified"] == [] and answer["sources"] == [{"source": "Agmarknet (Government of India)"}]
-    assert "tomato" in fake.calls[0]["system"]  # the model is told which product ids exist
+    assert "tomato" in m.fast.seen[0]  # the gatekeeper is told which product ids exist
+    assert "2200" in m.main.seen[0]    # the composer is handed the tool result as evidence
     sid = next(d["id"] for e, d in ev if e == "session")
     saved = client.get(f"/api/assistant/sessions/{sid}").json()
-    assert [m["role"] for m in saved["messages"]] == ["user", "assistant"]
+    assert [x["role"] for x in saved["messages"]] == ["user", "assistant"]
     assert saved["messages"][1]["tools"][0]["name"] == "compare_markets"
+
+
+def test_off_topic_is_refused_before_any_data_or_composer_is_used(client, use_llm, prices):
+    login(client)
+    m = use_llm(['{"on_topic": false, "agents": [], "reply": "I only cover crop price data here."}'], [])
+    ev = events(chat(client, "which loan should I take?"))
+    answer = next(d for e, d in ev if e == "answer")
+    assert answer["text"] == "I only cover crop price data here."
+    assert not [e for e, _ in ev if e == "tool"] and m.main.seen == []
+
+
+def test_forecast_questions_go_to_the_forecast_agent_with_its_own_tools(client, use_llm, prices):
+    login(client)
+    m = use_llm([GATE_FORECAST, call("get_forecast", commodity="tomato", market="Guntur"), "No forecast."],
+                ["There is no forecast for tomato in Guntur yet: not enough history."])
+    ev = events(chat(client, "will tomato go up in Guntur?"))
+    assert next(d for e, d in ev if e == "tool")["name"] == "get_forecast"
+    assert "forecast agent" in m.fast.seen[1]
+    assert "not enough history" in next(d for e, d in ev if e == "answer")["text"]
+
+
+def test_a_price_agent_cannot_use_forecast_tools(client, use_llm, prices):
+    login(client)
+    m = use_llm([GATE_PRICE, call("get_forecast", commodity="tomato", market="Guntur"), "Could not."], ["I could not check that."])
+    ev = events(chat(client))
+    assert next(d for e, d in ev if e == "answer")["sources"] == []
+    assert "tool not available to this agent" in m.fast.seen[2]
 
 
 def test_invented_number_is_sent_back_for_a_rewrite_then_flagged_if_it_persists(client, use_llm, prices):
     login(client)
-    use_llm(call("get_prices", commodity="tomato"), say("Tomato will hit 3,100 next week."), say("Tomato will hit 3,100 for sure."), say("Tomato is 3,100."))
+    use_llm([GATE_PRICE, call("get_prices", commodity="tomato"), "ok"],
+            ["Tomato will hit 3,100 next week.", "Tomato will hit 3,100 for sure.", "Tomato is 3,100."])
     answer = next(d for e, d in events(chat(client)) if e == "answer")
     assert answer["unverified"] == ["3,100"]  # two rewrite tries, then shown with a warning, never silently accepted
 
 
 def test_rewrite_that_drops_the_invented_number_passes(client, use_llm, prices):
     login(client)
-    fake = use_llm(call("get_prices", commodity="tomato"), say("Tomato will hit 3,100."), say("Guntur reported 2,200 per quintal."))
+    m = use_llm([GATE_PRICE, call("get_prices", commodity="tomato"), "ok"], ["Tomato will hit 3,100.", "Guntur reported 2,200 per quintal."])
     answer = next(d for e, d in events(chat(client)) if e == "answer")
     assert answer["unverified"] == [] and "2,200" in answer["text"]
-    assert "not in any tool result" in json.dumps(fake.calls[2]["messages"])
+    assert "not in the evidence" in m.main.seen[1]
 
 
 def test_unknown_product_returns_a_tool_error_the_model_can_read(client, use_llm, prices):
     login(client)
-    fake = use_llm(call("get_prices", commodity="unobtainium"), say("I have no price data for that product."))
+    m = use_llm([GATE_PRICE, call("get_prices", commodity="unobtainium"), "none"], ["I have no price data for that product."])
     answer = next(d for e, d in events(chat(client)) if e == "answer")
     assert "no price data" in answer["text"]
-    assert "no price data for 'unobtainium'" in json.dumps(fake.calls[1]["messages"])
+    assert "no price data for 'unobtainium'" in m.fast.seen[2]
 
 
 def test_chats_are_private(client, use_llm, prices):
     login(client, "a@example.com")
-    use_llm(say("Hello."))
+    use_llm(['{"on_topic": false, "agents": [], "reply": "Hello."}'], [])
     sid = next(d["id"] for e, d in events(chat(client, "hi")) if e == "session")
     client.post("/api/auth/logout")
     login(client, "b@example.com")
@@ -142,7 +183,8 @@ def test_daily_limit(client, use_llm, prices, monkeypatch):
     from app.config import settings
     monkeypatch.setattr(settings, "assistant_daily_limit", 2)
     login(client)
-    use_llm(say("a."), say("b."), say("c."))
+    refuse = '{"on_topic": false, "agents": [], "reply": "No."}'
+    use_llm([refuse] * 3, [])
     assert chat(client).status_code == 200 and chat(client).status_code == 200
     assert chat(client).status_code == 429
 
@@ -150,20 +192,19 @@ def test_daily_limit(client, use_llm, prices, monkeypatch):
 def test_model_failure_is_reported_not_raised(client, use_llm):
     login(client)
 
-    class Boom:
-        def complete(self, *a, **k):
+    class Boom(FakeChat):
+        def _generate(self, *a, **k):
             raise RuntimeError("network down")
 
-    app.dependency_overrides[get_llm] = lambda: Boom()
+    app.dependency_overrides[get_models] = lambda: Models(fast=Boom(script=[], seen=[]), main=Boom(script=[], seen=[]))
     ev = events(chat(client))
     assert [e for e, _ in ev][-2:] == ["error", "done"]
 
 
 def test_history_is_sent_back_on_the_next_message(client, use_llm, prices):
     login(client)
-    use_llm(say("First reply."), say("Second reply."))
+    refuse = '{"on_topic": false, "agents": [], "reply": "First reply."}'
+    m = use_llm([refuse, refuse], [])
     sid = next(d["id"] for e, d in events(chat(client, "first question")) if e == "session")
-    fake = app.dependency_overrides[get_llm]()
     events(chat(client, "second question", session_id=sid))
-    sent = json.dumps(fake.calls[-1]["messages"])
-    assert "first question" in sent and "First reply." in sent
+    assert "first question" in m.fast.seen[1] and "First reply." in m.fast.seen[1]

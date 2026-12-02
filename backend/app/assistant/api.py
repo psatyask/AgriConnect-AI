@@ -14,8 +14,8 @@ from ..auth import current_user
 from ..config import settings
 from ..db import SessionLocal, get_db
 from ..models import AssistantMessage as M, AssistantSession as S, User, utcnow
-from . import agent
-from .llm import LLM, get_llm
+import agents_backend as agents  # lives next to app.py in the repository root
+from agents_backend import Models, get_models
 
 router = APIRouter(prefix="/api/assistant")
 Db = Annotated[Session, Depends(get_db)]
@@ -67,8 +67,8 @@ def _sse(event: str, data: dict) -> str:
 
 
 @router.post("/chat")
-def chat(body: ChatIn, db: Db, user: Me, llm: Annotated[LLM | None, Depends(get_llm)]):
-    if llm is None:
+def chat(body: ChatIn, db: Db, user: Me, models: Annotated[Models | None, Depends(get_models)]):
+    if models is None:
         raise HTTPException(503, "The assistant is not configured on this server (no model key).")
     since = utcnow() - timedelta(days=1)
     used = db.scalar(select(func.count()).select_from(M).join(S, M.session_id == S.id)
@@ -95,7 +95,7 @@ def chat(body: ChatIn, db: Db, user: Me, llm: Annotated[LLM | None, Depends(get_
             # A fresh DB session: the request-scoped one may be closed by the time a streamed body runs.
             with SessionLocal() as work:
                 try:
-                    turn = agent.run_turn(work, llm, body.country, body.language, history, body.message, lambda e, d: q.put((e, d)))
+                    turn = agents.run_turn(work, models, body.country, body.language, history, body.message, lambda e, d: q.put((e, d)))
                     work.add(M(session_id=sid, role="assistant", content=turn.answer, tools=turn.tools_used, sources=turn.sources,
                                unverified=turn.unverified, tokens_in=turn.tokens_in, tokens_out=turn.tokens_out))
                     work.get(S, sid).updated_at = utcnow()
