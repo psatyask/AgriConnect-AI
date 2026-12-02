@@ -37,8 +37,8 @@ class FakeChat(BaseChatModel):
         return ChatResult(generations=[ChatGeneration(message=m)])
 
 
-GATE_PRICE = '{"on_topic": true, "agents": ["price"], "reply": ""}'
-GATE_FORECAST = '{"on_topic": true, "agents": ["forecast"], "reply": ""}'
+GATE_PRICE = '{"on_topic": true, "agents": ["price_agent"], "reply": ""}'
+GATE_FORECAST = '{"on_topic": true, "agents": ["forecast_agent"], "reply": ""}'
 
 
 def call(name, **inp):
