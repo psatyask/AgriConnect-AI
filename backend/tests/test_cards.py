@@ -57,16 +57,41 @@ def test_tool_returns_the_card_instead_of_passages(lib):
         assert out["passages"][0]["source"] == "Transition Guide, p. 26"
 
 
-def test_meaning_match_when_embeddings_exist(lib, monkeypatch):
+def test_meaning_match_needs_the_models_yes(lib, monkeypatch):
     add_card(*lib)
     with SessionLocal() as db:
         card = db.query(KnowledgeCard).one()
         monkeypatch.setattr(knowledge, "embed", lambda t: [[1.0, 0.0]] * len(t))
         cards.approve(db, card)                                         # approval stores the question's embedding
         assert card.embedding == [1.0, 0.0]
+        monkeypatch.setattr(cards, "judge", lambda q, c: True)
         assert cards.find(db, "totally different words")["answer"] == "36 months."
-        monkeypatch.setattr(knowledge, "embed", lambda t: [[0.0, 1.0]] * len(t))
+        monkeypatch.setattr(cards, "judge", lambda q, c: False)         # close in meaning but a different fact: not served
         assert cards.find(db, "totally different words") is None
+        monkeypatch.setattr(cards, "judge", lambda q, c: True)
+        monkeypatch.setattr(knowledge, "embed", lambda t: [[0.0, 1.0]] * len(t))   # similarity 0: never even shortlisted
+        assert cards.find(db, "totally different words") is None
+
+
+def test_judge_says_no_on_any_doubt_or_failure(lib, monkeypatch):
+    add_card(*lib)
+    with SessionLocal() as db:
+        card = db.query(KnowledgeCard).one()
+    import langchain_openai
+    class Boom:
+        def __init__(self, **kw): pass
+        def invoke(self, _): raise RuntimeError("down")
+    monkeypatch.setattr(langchain_openai, "ChatOpenAI", Boom)
+    monkeypatch.setattr("app.config.settings.openai_api_key", "k")
+    assert cards.judge("q", card) is False
+    class Maybe(Boom):
+        def invoke(self, _): return type("R", (), {"content": "Maybe, it is related."})()
+    monkeypatch.setattr(langchain_openai, "ChatOpenAI", Maybe)
+    assert cards.judge("q", card) is False
+    class Yes(Boom):
+        def invoke(self, _): return type("R", (), {"content": "Yes"})()
+    monkeypatch.setattr(langchain_openai, "ChatOpenAI", Yes)
+    assert cards.judge("q", card) is True
 
 
 class FakeModel:

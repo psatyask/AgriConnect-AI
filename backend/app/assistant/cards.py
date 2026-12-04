@@ -26,7 +26,7 @@ from ..models import KnowledgeCard, KnowledgeChunk, KnowledgeDoc
 from . import knowledge
 from .grounding import numbers_in
 
-MIN_SIMILARITY = 0.85   # question embeddings must be this close (cosine) to count as the same question
+MIN_SIMILARITY = 0.55   # shortlist floor: a card this close (cosine) is only a CANDIDATE; the small model then decides (see judge)
 MIN_QUERY_COVER = 0.6   # without embeddings: share of the asked words found in the card question...
 MIN_CARD_COVER = 0.5    # ...and share of the card question's words found in the asked words
 
@@ -41,6 +41,28 @@ Passage:
 {passage}"""
 
 
+JUDGE_PROMPT = """Question: {question}
+
+Reviewed card
+Q: {cq}
+A: {ca}
+
+Does this card fully and directly answer the question (same subject, same rule or figure)? A card about a related but different fact is NOT a match.
+Reply with one word: yes or no."""
+
+
+def judge(question: str, card: KnowledgeCard) -> bool:
+    """Small-model check that a shortlisted card really answers the question. Any doubt or failure means no (passage search takes over)."""
+    from langchain_openai import ChatOpenAI
+    from ..config import settings
+    try:
+        model = ChatOpenAI(model=settings.assistant_fast_model, api_key=settings.openai_api_key.strip(), timeout=20, max_retries=1)
+        reply = model.invoke(JUDGE_PROMPT.format(question=question, cq=card.question, ca=card.answer)).content
+        return str(reply).strip().lower().startswith("yes")
+    except Exception:
+        return False
+
+
 def find(db: Session, query: str) -> dict | None:
     """The approved card that answers this question, or None. Meaning match when embeddings exist, else word overlap."""
     cards = db.scalars(select(KnowledgeCard).where(KnowledgeCard.status == "approved")).all()
@@ -49,11 +71,14 @@ def find(db: Session, query: str) -> dict | None:
     best, best_score = None, 0.0
     qvec = knowledge.embed([query]) if any(c.embedding for c in cards) else None
     q = set(knowledge._tokens(query))
+    shortlist = []
     for c in cards:
         if qvec and c.embedding:
             a, b = np.array(qvec[0]), np.array(c.embedding)
             score = float(a @ b / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-9))
-            ok = score >= MIN_SIMILARITY
+            if score >= MIN_SIMILARITY:
+                shortlist.append((score, c))
+            continue
         else:
             ct = set(knowledge._tokens(c.question))
             hit = len(q & ct)
@@ -61,6 +86,10 @@ def find(db: Session, query: str) -> dict | None:
             ok = bool(q) and hit >= 2 and hit / len(q) >= MIN_QUERY_COVER and hit / len(ct) >= MIN_CARD_COVER
         if ok and score > best_score:
             best, best_score = c, score
+    for _, c in sorted(shortlist, key=lambda x: -x[0])[:2]:   # the two closest by meaning; the first one the model accepts wins
+        if judge(query, c):
+            best = c
+            break
     if not best:
         return None
     doc = db.get(KnowledgeDoc, best.doc_id)
