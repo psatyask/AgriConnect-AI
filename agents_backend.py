@@ -66,7 +66,11 @@ def checkpointer():
             url = settings.database_url.replace("postgresql+psycopg://", "postgresql://", 1)
             # autocommit + dict rows are what PostgresSaver expects; prepare_threshold=None keeps it working behind
             # Neon's pooled (pgbouncer) connection string
-            pool = ConnectionPool(url, min_size=1, max_size=4, open=True, kwargs={"autocommit": True, "prepare_threshold": None, "row_factory": dict_row})
+            # Neon closes idle connections, so: test each connection when it is borrowed (check) and replace dead ones,
+            # retire connections after 5 minutes, and send TCP keepalives so the link is not dropped silently
+            pool = ConnectionPool(url, min_size=1, max_size=4, open=True, check=ConnectionPool.check_connection, max_idle=120, max_lifetime=300,
+                                  kwargs={"autocommit": True, "prepare_threshold": None, "row_factory": dict_row,
+                                          "keepalives": 1, "keepalives_idle": 30, "keepalives_interval": 10, "keepalives_count": 3})
             _checkpointer = PostgresSaver(pool)
             _checkpointer.setup()                      # creates its own tables the first time (safe to repeat)
             atexit.register(reset_checkpointer)        # close the pool cleanly when the server stops
