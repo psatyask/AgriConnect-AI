@@ -367,8 +367,8 @@ const en = {
     unverified: 'Could not match these figures to the data: {{figures}}. Do not rely on them.',
     sources: 'Source',
     delete: 'Delete chat {{title}}',
-    draft: {title: 'Draft listing', crop: 'Crop', quantity: 'Quantity', price: 'Price', place: 'Market or place', note: 'Nothing is saved until you approve it.', approve: 'Approve listing', reject: 'Reject', pending: 'Waiting for you', approved: 'Approved', rejected: 'Rejected', expired: 'Expired'},
-    tool: {list_markets: 'Listing markets', get_prices: 'Reading prices', compare_markets: 'Comparing markets', price_history: 'Reading price history', get_forecast: 'Checking forecast', get_signal: 'Checking direction lean', list_signals: 'Listing direction leans', web_search: 'Searching the web', weather_current: 'Checking weather', draft_listing: 'Preparing a draft listing', search_knowledge: 'Searching the guides', weather_forecast: 'Checking weather forecast'},
+    draft: {title: 'Draft listing', crop: 'Crop', quantity: 'Quantity', price: 'Price', place: 'Market or place', note: 'Nothing is saved until you approve it.', approve: 'Approve listing', reject: 'Reject', pending: 'Waiting for you', approved: 'Approved', rejected: 'Rejected', expired: 'Expired', offerTitle: 'Message to farmer', listing: 'Listing', asking: 'Asking price', offer: 'Your offer', message: 'Message', approveOffer: 'Send message', offerNote: 'Nothing is sent until you approve it.'},
+    tool: {list_markets: 'Listing markets', get_prices: 'Reading prices', compare_markets: 'Comparing markets', price_history: 'Reading price history', get_forecast: 'Checking forecast', get_signal: 'Checking direction lean', list_signals: 'Listing direction leans', web_search: 'Searching the web', weather_current: 'Checking weather', draft_inquiry: 'Preparing a message to the farmer', find_listings: 'Finding listings', draft_listing: 'Preparing a draft listing', search_knowledge: 'Searching the guides', weather_forecast: 'Checking weather forecast'},
   },
   units: {
     kg: 'kg',

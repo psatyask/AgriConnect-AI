@@ -136,3 +136,19 @@ test('an answer can be copied and the button confirms it', async () => {
   expect(writeText).toHaveBeenCalledWith('Guntur is cheapest.')
   expect(await screen.findByText('Copied')).toBeInTheDocument()
 })
+
+const OFFER = { id: 'o1', kind: 'send_inquiry', status: 'pending', listing_id: null, inquiry_id: null,
+  draft: { listing_id: 'L1', message: 'Hello, I am interested in your tomatoes.', offer_price: 2100, listing: { commodity: 'tomato', place: 'Guntur', price: 2200, unit: 'quintal', currency: 'INR' } } }
+
+test('an offer draft shows the listing, the asking price, the offer and the exact message, and sends nothing until approved', async () => {
+  const calls = mockApi({ me: ME, chat: sse([['answer', { text: 'Your message is ready.', sources: [], unverified: [], action: OFFER }], ['done', {}]]) })
+  page()
+  await userEvent.type(await screen.findByRole('textbox'), 'message the guntur farmer{Enter}')
+  expect(await screen.findByText('Message to farmer')).toBeInTheDocument()
+  expect(screen.getByText('tomato, Guntur')).toBeInTheDocument()
+  expect(screen.getByText('2,200 INR / quintal')).toBeInTheDocument()
+  expect(screen.getByText('2,100 INR / quintal')).toBeInTheDocument()
+  expect(screen.getByText('Hello, I am interested in your tomatoes.')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Send message' })).toBeInTheDocument()
+  expect(calls.some((c) => c.url.includes('/decide'))).toBe(false)
+})

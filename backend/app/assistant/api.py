@@ -34,7 +34,8 @@ class DecideIn(BaseModel):
 
 
 def _action_out(a: A) -> dict:
-    return {"id": str(a.id), "kind": a.kind, "status": a.status, "draft": a.draft, "listing_id": a.result_id}
+    return {"id": str(a.id), "kind": a.kind, "status": a.status, "draft": a.draft,
+            "listing_id": a.result_id if a.kind == "create_listing" else None, "inquiry_id": a.result_id if a.kind == "send_inquiry" else None}
 
 
 class ChatIn(BaseModel):
@@ -168,8 +169,8 @@ def decide(action_id: uuid.UUID, body: DecideIn, db: Db, user: Me, models: Annot
         log.exception("resuming a paused run failed")
         raise HTTPException(500, "Something went wrong finishing this. Check your listings before trying again.")  # status stays decided: never a second write
     db.refresh(a)
-    a.result_id = outcome.get("listing_id")
+    a.result_id = outcome.get("listing_id") or outcome.get("inquiry_id")
     db.add(M(session_id=a.session_id, role="assistant", content=turn.answer, tools=turn.tools_used, sources=turn.sources,
              unverified=turn.unverified, tokens_in=turn.tokens_in, tokens_out=turn.tokens_out))
     db.commit()
-    return {"status": a.status, "listing_id": a.result_id, "answer": turn.answer, "sources": turn.sources, "unverified": turn.unverified}
+    return {"status": a.status, "listing_id": a.result_id if a.kind == "create_listing" else None, "inquiry_id": a.result_id if a.kind == "send_inquiry" else None, "answer": turn.answer, "sources": turn.sources, "unverified": turn.unverified}

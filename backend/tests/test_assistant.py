@@ -493,3 +493,73 @@ def test_the_turn_records_what_the_library_returned(use_llm, library):
     with SessionLocal() as db:
         turn = agents_backend.run_turn(db, models, "IN", "en", [], "How many months before harvest?")
     assert turn.retrieved == ["passage: Transitioning to Organic Production, p. 26"]
+
+
+# ---------------------------------------------------------------- buyer offers (a drafted message to a farmer)
+GATE_OFFER = '{"on_topic": true, "agents": ["offer_agent"], "reply": ""}'
+OFFER = "Message the tomato farmer at Guntur: I will offer 2100 per quintal for the full lot."
+
+
+@pytest.fixture
+def farmer_listing(client):
+    """A farmer posts a tomato listing, then a buyer logs in on the same client."""
+    assert client.post("/api/auth/register", json={"email": "farmer@example.com", "password": PW, "role": "farmer"}).status_code == 201
+    r = client.post("/api/listings", json={"region_code": "IN", "commodity": "tomato", "unit": "quintal", "quantity": 500, "price": 2200, "place": "Guntur", "currency": "INR"})
+    assert r.status_code == 201, r.text
+    client.post("/api/auth/logout")
+    assert client.post("/api/auth/register", json={"email": "buyer@example.com", "password": PW, "role": "buyer", "name": "Bo"}).status_code == 201
+    return r.json()["id"]
+
+
+def inquiries():
+    from app.models import Inquiry
+    with SessionLocal() as db:
+        return [i.message for i in db.query(Inquiry).all()]
+
+
+def offer_script(lid, **over):
+    args = {"listing_id": lid, "message": "Hello, I am interested in your tomatoes.", "offer_price": 2100, **over}
+    return [GATE_OFFER, call("find_listings", commodity="tomato", place="Guntur"), call("draft_inquiry", **args), "Drafted."]
+
+
+def test_an_offer_draft_is_shown_and_nothing_is_sent_until_approved(client, use_llm, prices, farmer_listing):
+    use_llm(offer_script(farmer_listing), ["Your message is ready to approve."])
+    a = answer_of(chat(client, OFFER))["action"]
+    assert a["kind"] == "send_inquiry" and a["status"] == "pending" and a["draft"]["offer_price"] == 2100
+    assert a["draft"]["listing"]["place"] == "Guntur" and inquiries() == []
+
+
+def test_approving_an_offer_sends_one_message_with_the_offer_line_added_by_code(client, use_llm, prices, farmer_listing):
+    use_llm(offer_script(farmer_listing), ["Sent."])
+    a = answer_of(chat(client, OFFER))["action"]
+    r = client.post(f"/api/assistant/actions/{a['id']}/decide", json={"approved": True})
+    assert r.status_code == 200 and r.json()["inquiry_id"] and r.json()["listing_id"] is None
+    sent = inquiries()
+    assert len(sent) == 1 and sent[0].startswith("Hello, I am interested") and "Offered price: 2,100.00 INR per quintal." in sent[0]
+    assert client.post(f"/api/assistant/actions/{a['id']}/decide", json={"approved": True}).status_code == 409   # never twice
+
+
+def test_rejecting_an_offer_sends_nothing(client, use_llm, prices, farmer_listing):
+    use_llm(offer_script(farmer_listing), ["Nothing was sent."])
+    a = answer_of(chat(client, OFFER))["action"]
+    assert client.post(f"/api/assistant/actions/{a['id']}/decide", json={"approved": False}).json()["status"] == "rejected"
+    assert inquiries() == []
+
+
+def test_an_offer_price_the_user_never_typed_is_refused(client, use_llm, prices, farmer_listing):
+    m = use_llm(offer_script(farmer_listing, offer_price=1500), ["I need your price."])
+    a = answer_of(chat(client, "Message the tomato farmer at Guntur that I am interested."))
+    assert a["action"] is None and "must be a number the user stated" in m.fast.seen[3] and inquiries() == []
+
+
+def test_figures_in_the_message_must_come_from_the_user_or_the_listing(client, use_llm, prices, farmer_listing):
+    m = use_llm(offer_script(farmer_listing, message="I will pay 1800 per quintal today.", offer_price=None), ["No."])
+    a = answer_of(chat(client, "Message the tomato farmer at Guntur that I am interested."))
+    assert a["action"] is None and "figures nobody gave" in m.fast.seen[3] and inquiries() == []
+
+
+def test_farmers_cannot_draft_offers(client, use_llm, prices):
+    login(client)   # a farmer account
+    m = use_llm([GATE_OFFER], ["Only buyer accounts can message farmers."])
+    a = answer_of(chat(client, OFFER))
+    assert a["action"] is None and "only buyer accounts" in m.main.seen[0] and inquiries() == []

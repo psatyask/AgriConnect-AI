@@ -2,8 +2,9 @@ import { api } from './client'
 
 export interface ToolUse { name: string; input: Record<string, unknown> }
 export interface ListingDraft { commodity: string; quantity: string | number; unit: string; price: string | number; currency: string; place: string; variety?: string }
+export interface InquiryDraft { listing_id: string; message: string; offer_price: number | null; listing: { commodity: string; place: string; price: number; unit: string; currency: string } }
 /** A draft the assistant prepared. Nothing is saved until the user approves it. */
-export interface ChatAction { id: string; kind: string; status: 'pending' | 'approved' | 'rejected' | 'expired'; draft: ListingDraft; listing_id: string | null }
+export interface ChatAction { id: string; kind: string; status: 'pending' | 'approved' | 'rejected' | 'expired'; draft: ListingDraft | InquiryDraft; listing_id: string | null }
 export interface ChatMessage { role: 'user' | 'assistant'; content: string; tools?: ToolUse[] | null; sources?: { source: string }[] | null; unverified?: string[] | null; action?: ChatAction | null }
 export interface SessionRow { id: number; title: string; country: string; updated_at: string }
 

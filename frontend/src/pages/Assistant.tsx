@@ -6,13 +6,13 @@ import { ArrowUp, BarChart3, BookOpen, Check, CloudSun, Copy, ListChecks, Sprout
 import { useRegion } from '../context/RegionContext'
 import { useLanguage } from '../context/LanguageContext'
 import { useAuth } from '../context/AuthContext'
-import { assistantStatus, decideAction, deleteSession, listSessions, loadSession, streamChat, type ChatAction, type ChatMessage } from '../api/assistant'
+import { assistantStatus, decideAction, deleteSession, listSessions, loadSession, streamChat, type ChatAction, type ChatMessage, type InquiryDraft, type ListingDraft } from '../api/assistant'
 import { ApiError } from '../api/client'
 import { HeroPattern } from '../components/art/Decor'
 import { Markdown } from '../components/assistant/Markdown'
 import { btnPrimary } from '../components/ui'
 
-const TOOL_KEYS = ['list_markets', 'get_prices', 'compare_markets', 'price_history', 'get_forecast', 'get_signal', 'list_signals', 'web_search', 'weather_current', 'weather_forecast', 'search_knowledge', 'draft_listing']
+const TOOL_KEYS = ['list_markets', 'get_prices', 'compare_markets', 'price_history', 'get_forecast', 'get_signal', 'list_signals', 'web_search', 'weather_current', 'weather_forecast', 'search_knowledge', 'draft_listing', 'find_listings', 'draft_inquiry']
 const line = { borderColor: 'var(--border)' }
 
 /** The assistant's face: a small leaf on forest green. */
@@ -27,26 +27,33 @@ function Avatar({ pulse = false }: { pulse?: boolean }) {
 /** The approval card: the exact draft, and two buttons. Nothing is saved until Approve. */
 function DraftCard({ action, busy, onDecide }: { action: ChatAction; busy: boolean; onDecide: (approved: boolean) => void }) {
   const { t } = useTranslation()
-  const d = action.draft
-  const unit = t(`units.${d.unit}`, { defaultValue: d.unit })
-  const rows: [string, string][] = [
-    [t('assistant.draft.crop'), d.commodity], [t('assistant.draft.quantity'), `${Number(d.quantity).toLocaleString()} ${unit}`],
-    [t('assistant.draft.price'), `${Number(d.price).toLocaleString()} ${d.currency} / ${unit}`], [t('assistant.draft.place'), d.place || '-'],
+  const unitName = (u: string) => t(`units.${u}`, { defaultValue: u })
+  const money = (n: number | string, cur: string, u: string) => `${Number(n).toLocaleString()} ${cur} / ${unitName(u)}`
+  const listingRows = (d: ListingDraft): [string, string][] => [
+    [t('assistant.draft.crop'), d.commodity], [t('assistant.draft.quantity'), `${Number(d.quantity).toLocaleString()} ${unitName(d.unit)}`],
+    [t('assistant.draft.price'), money(d.price, d.currency, d.unit)], [t('assistant.draft.place'), d.place || '-'],
   ]
+  const inquiryRows = (d: InquiryDraft): [string, string][] => [
+    [t('assistant.draft.listing'), `${d.listing.commodity}, ${d.listing.place || '-'}`], [t('assistant.draft.asking'), money(d.listing.price, d.listing.currency, d.listing.unit)],
+    ...(d.offer_price != null ? [[t('assistant.draft.offer'), money(d.offer_price, d.listing.currency, d.listing.unit)] as [string, string]] : []),
+  ]
+  const offer = action.kind === 'send_inquiry'      // a buyer's message to a farmer; anything else is a farmer's listing
+  const rows: [string, string][] = offer ? inquiryRows(action.draft as InquiryDraft) : listingRows(action.draft as ListingDraft)
   return (
-    <div className="mt-3 max-w-md rounded-xl border p-4" style={{ borderColor: 'var(--color-brand)', background: 'var(--bg)' }} aria-label={t('assistant.draft.title')}>
+    <div className="mt-3 max-w-md rounded-xl border p-4" style={{ borderColor: 'var(--color-brand)', background: 'var(--bg)' }} aria-label={t(offer ? 'assistant.draft.offerTitle' : 'assistant.draft.title')}>
       <div className="mb-3 flex items-center justify-between gap-3">
-        <span className="flex items-center gap-2 font-display font-extrabold"><ListChecks size={18} aria-hidden style={{ color: 'var(--link)' }} />{t('assistant.draft.title')}</span>
+        <span className="flex items-center gap-2 font-display font-extrabold"><ListChecks size={18} aria-hidden style={{ color: 'var(--link)' }} />{t(offer ? 'assistant.draft.offerTitle' : 'assistant.draft.title')}</span>
         <span className="rounded-full border px-2.5 py-0.5 text-xs font-medium" style={line}>{t(`assistant.draft.${action.status}`)}</span>
       </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
         {rows.map(([k, v]) => <div key={k} className="contents"><dt style={{ color: 'var(--muted)' }}>{k}</dt><dd className="text-right font-medium">{v}</dd></div>)}
       </dl>
+      {offer && <p className="mt-3 whitespace-pre-wrap rounded-lg border px-3 py-2 text-sm" style={line}>{(action.draft as InquiryDraft).message}</p>}
       {action.status === 'pending' && (
         <>
-          <p className="mt-3 text-xs" style={{ color: 'var(--muted)' }}>{t('assistant.draft.note')}</p>
+          <p className="mt-3 text-xs" style={{ color: 'var(--muted)' }}>{t(offer ? 'assistant.draft.offerNote' : 'assistant.draft.note')}</p>
           <div className="mt-3 flex gap-2">
-            <button type="button" className={btnPrimary} disabled={busy} onClick={() => onDecide(true)}>{t('assistant.draft.approve')}</button>
+            <button type="button" className={btnPrimary} disabled={busy} onClick={() => onDecide(true)}>{t(offer ? 'assistant.draft.approveOffer' : 'assistant.draft.approve')}</button>
             <button type="button" className="min-h-11 rounded-xl border px-4 text-sm font-semibold hover:bg-brand/10" style={line} disabled={busy} onClick={() => onDecide(false)}>{t('assistant.draft.reject')}</button>
           </div>
         </>

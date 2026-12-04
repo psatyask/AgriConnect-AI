@@ -369,8 +369,8 @@ const te: Messages = {
     unverified: 'ఈ అంకెలు డేటాతో సరిపోలలేదు: {{figures}}. వీటిని నమ్మవద్దు.',
     sources: 'మూలం',
     delete: 'చాట్ {{title}} తొలగించండి',
-    draft: {title: 'డ్రాఫ్ట్ లిస్టింగ్', crop: 'పంట', quantity: 'పరిమాణం', price: 'ధర', place: 'మార్కెట్ లేదా ప్రదేశం', note: 'మీరు ఆమోదించే వరకు ఏదీ సేవ్ కాదు.', approve: 'లిస్టింగ్ ఆమోదించండి', reject: 'తిరస్కరించండి', pending: 'మీ నిర్ణయం కోసం వేచి ఉంది', approved: 'ఆమోదించబడింది', rejected: 'తిరస్కరించబడింది', expired: 'గడువు ముగిసింది'},
-    tool: {list_markets: 'మార్కెట్లను చూస్తోంది', get_prices: 'ధరలు చదువుతోంది', compare_markets: 'మార్కెట్లను పోలుస్తోంది', price_history: 'ధరల చరిత్ర చదువుతోంది', get_forecast: 'అంచనా చూస్తోంది', get_signal: 'దిశ సూచన చూస్తోంది', list_signals: 'దిశ సూచనలు చూస్తోంది', web_search: 'వెబ్‌లో వెతుకుతోంది', weather_current: 'వాతావరణం చూస్తోంది', draft_listing: 'డ్రాఫ్ట్ లిస్టింగ్ సిద్ధం చేస్తోంది', search_knowledge: 'గైడ్‌లలో వెతుకుతోంది', weather_forecast: 'వాతావరణ అంచనా చూస్తోంది'},
+    draft: {title: 'డ్రాఫ్ట్ లిస్టింగ్', crop: 'పంట', quantity: 'పరిమాణం', price: 'ధర', place: 'మార్కెట్ లేదా ప్రదేశం', note: 'మీరు ఆమోదించే వరకు ఏదీ సేవ్ కాదు.', approve: 'లిస్టింగ్ ఆమోదించండి', reject: 'తిరస్కరించండి', pending: 'మీ నిర్ణయం కోసం వేచి ఉంది', approved: 'ఆమోదించబడింది', rejected: 'తిరస్కరించబడింది', expired: 'గడువు ముగిసింది', offerTitle: 'రైతుకు సందేశం', listing: 'లిస్టింగ్', asking: 'అడిగిన ధర', offer: 'మీ ఆఫర్', message: 'సందేశం', approveOffer: 'సందేశం పంపండి', offerNote: 'మీరు ఆమోదించే వరకు ఏదీ పంపబడదు.'},
+    tool: {list_markets: 'మార్కెట్లను చూస్తోంది', get_prices: 'ధరలు చదువుతోంది', compare_markets: 'మార్కెట్లను పోలుస్తోంది', price_history: 'ధరల చరిత్ర చదువుతోంది', get_forecast: 'అంచనా చూస్తోంది', get_signal: 'దిశ సూచన చూస్తోంది', list_signals: 'దిశ సూచనలు చూస్తోంది', web_search: 'వెబ్‌లో వెతుకుతోంది', weather_current: 'వాతావరణం చూస్తోంది', draft_inquiry: 'రైతుకు సందేశం సిద్ధం చేస్తోంది', find_listings: 'లిస్టింగ్‌లను వెతుకుతోంది', draft_listing: 'డ్రాఫ్ట్ లిస్టింగ్ సిద్ధం చేస్తోంది', search_knowledge: 'గైడ్‌లలో వెతుకుతోంది', weather_forecast: 'వాతావరణ అంచనా చూస్తోంది'},
   },
   units: {
     kg: 'కిలో',

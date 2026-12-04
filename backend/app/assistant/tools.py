@@ -8,10 +8,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import price_api as api
-from ..models import PriceObservation as P, utcnow
+from ..models import Listing, ListingStatus, PriceObservation as P, utcnow
 
 MAX_ROWS = 12
-NO_PRODUCT = {"list_signals", "search_knowledge"}
+NO_PRODUCT = {"list_signals", "search_knowledge", "draft_inquiry"}
 CURRENCY = {"US": "USD", "IN": "INR"}  # tools that do not take a product id
 
 
@@ -44,6 +44,13 @@ TOOLS = [
              "price": {"type": "number", "description": "price per unit"}, "place": {"type": "string", "description": "market or town"},
              "variety": _V, "grade": {"type": "string"}, "description": {"type": "string"}},
             ["commodity", "quantity", "unit", "price"]),
+    _schema("find_listings", "Active produce listings for a product (optionally one place), with each listing_id. Use it to find the listing a buyer wants to contact.",
+            {"commodity": _C, "place": {"type": "string", "description": "market or town, optional"}}, ["commodity"]),
+    _schema("draft_inquiry", "Prepare a message from the buyer to the farmer of one listing, optionally with an offered price, for the buyer to approve. Saves and sends NOTHING: a person approves it first. offer_price must be a number the user stated.",
+            {"listing_id": {"type": "string", "description": "listing_id exactly as returned by find_listings"},
+             "message": {"type": "string", "description": "short, polite message to the farmer, in the user's words; no prices except ones the user stated or the listing shows"},
+             "offer_price": {"type": "number", "description": "price per unit the user offers; omit if they gave none"}},
+            ["listing_id", "message"]),
     _schema("list_signals", "Products whose direction lean passed testing, with how many price lines lean up or down.", {}),
 ]
 
@@ -167,8 +174,50 @@ def _draft_listing(db, country, commodity, quantity, unit, price, place="", vari
                           variety=variety, grade=grade, description=description, currency=CURRENCY.get(country, "USD"))
     except ValidationError as e:
         return {"error": "invalid listing: " + "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors())[:300]}
-    return {"draft": draft.model_dump(mode="json"), "needs_approval": True}
+    return {"kind": "create_listing", "draft": draft.model_dump(mode="json"), "needs_approval": True}
 
 
-_IMPL = {"draft_listing": _draft_listing, "search_knowledge": _search_knowledge, "list_markets": _list_markets, "get_prices": _get_prices, "compare_markets": _compare, "price_history": _history,
+def _find_listings(db, country, commodity, place=""):
+    """Active listings the buyer could contact. Read-only."""
+    q = select(Listing).where(Listing.region_code == country, Listing.commodity == commodity, Listing.status == ListingStatus.active)
+    if place:
+        q = q.where(Listing.place.ilike(f"%{place}%"))
+    rows = db.scalars(q.order_by(Listing.created_at.desc()).limit(8)).all()
+    if not rows:
+        return {"commodity": commodity, "listings": [], "note": "no active listings match"}
+    return {"commodity": commodity, "listings": [
+        {"listing_id": str(r.id), "place": r.place, "quantity": float(r.quantity), "unit": r.unit, "price": float(r.price), "currency": r.currency,
+         "variety": r.variety, "grade": r.grade} for r in rows]}
+
+
+def _draft_inquiry(db, country, listing_id, message, offer_price=None, known_numbers=()):
+    """Check a buyer's message and hand it back. Nothing is written or sent here; that happens after approval, in agents_backend.
+    known_numbers: figures the user typed. An offer price, or any figure in the message, must be one of them or one the listing itself shows."""
+    import uuid as _uuid
+    from pydantic import ValidationError
+    from ..listings import InquiryIn
+    from .grounding import numbers_in
+    try:
+        lid = _uuid.UUID(str(listing_id))
+    except ValueError:
+        return {"error": "listing_id must be one returned by find_listings"}
+    l = db.get(Listing, lid)
+    if l is None or l.status != ListingStatus.active or l.region_code != country:
+        return {"error": "that listing was not found or is no longer active; use find_listings"}
+    allowed = [float(k) for k in known_numbers] + [float(l.price), float(l.quantity)]
+    if offer_price is not None and not any(abs(float(offer_price) - float(k)) < 0.005 for k in known_numbers):
+        return {"error": "the offer price must be a number the user stated; ask the user for it"}
+    stray = [n for n in numbers_in(message) if not any(abs(n - a) < 0.005 for a in allowed)]
+    if stray:
+        return {"error": f"the message contains figures nobody gave ({stray[:3]}); remove them or use only the user's numbers"}
+    try:
+        InquiryIn(message=message)
+    except ValidationError:
+        return {"error": "the message must be 5 to 2000 characters"}
+    summary = {"commodity": l.commodity, "place": l.place, "price": float(l.price), "unit": l.unit, "currency": l.currency}
+    draft = {"listing_id": str(l.id), "message": message.strip(), "offer_price": float(offer_price) if offer_price is not None else None, "listing": summary}
+    return {"kind": "send_inquiry", "draft": draft, "needs_approval": True}
+
+
+_IMPL = {"find_listings": _find_listings, "draft_inquiry": _draft_inquiry, "draft_listing": _draft_listing, "search_knowledge": _search_knowledge, "list_markets": _list_markets, "get_prices": _get_prices, "compare_markets": _compare, "price_history": _history,
          "get_forecast": _forecast, "get_signal": _signal, "list_signals": _signals}
