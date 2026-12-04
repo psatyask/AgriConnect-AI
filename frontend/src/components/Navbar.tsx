@@ -106,14 +106,16 @@ export function ThemeToggle() {
 
 const LINKS: [string, string][] = [
   ['/', 'nav.home'], ['/marketplace', 'nav.marketplace'], ['/intelligence', 'nav.intelligence'],
-  ['/forecasting', 'nav.forecasting'], ['/assistant', 'nav.assistant'], ['/knowledge', 'nav.knowledge'],
+  ['/forecasting', 'nav.forecasting'], ['/assistant', 'nav.assistant'],
 ]
+const FARMER_LINK: [string, string] = ['/dashboard/farmer', 'nav.dashboard']   // shown only to signed-in farmers
 
 export default function Navbar() {
   const { t } = useTranslation()
   const { usingFallback } = useLanguage()
   const { user, logout } = useAuth()
   const [drawer, setDrawer] = useState(false)
+  const links = user?.role === 'farmer' ? [...LINKS, FARMER_LINK] : LINKS
   useEffect(() => {
     if (!drawer) return
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setDrawer(false) }
@@ -148,7 +150,7 @@ export default function Navbar() {
       </div>
       <div className="hidden border-t lg:block" style={{ borderColor: 'var(--border)' }}>
         <nav aria-label="Main" className="mx-auto flex max-w-6xl items-center gap-2 px-4">
-          {LINKS.map(([to, key]) => <NavLink key={to} to={to} end={to === '/'} className={link}>{t(key)}</NavLink>)}
+          {links.map(([to, key]) => <NavLink key={to} to={to} end={to === '/'} className={link}>{t(key)}</NavLink>)}
         </nav>
       </div>
       {usingFallback && <p role="status" className="bg-amber-100 px-4 py-1 text-center text-xs text-amber-900">{t('selectors.fallbackNotice')}</p>}
@@ -159,7 +161,7 @@ export default function Navbar() {
             <button className={`${pill} mb-3 ml-auto`} style={{ borderColor: 'var(--border)' }} aria-label={t('nav.close')}
               onClick={() => setDrawer(false)}><X size={18} aria-hidden /></button>
             <nav className="flex flex-col">
-              {[...LINKS, ['/login', 'nav.login'], ['/login', 'nav.register']].map(([to, key]) => (
+              {[...links, ...(user ? [] : [['/login', 'nav.login'], ['/login', 'nav.register']])].map(([to, key]) => (
                 <NavLink key={key} to={to} end={to === '/'} onClick={() => setDrawer(false)}
                   className="flex min-h-12 items-center rounded-lg px-3 text-base font-medium hover:bg-brand/10">{t(key)}</NavLink>
               ))}

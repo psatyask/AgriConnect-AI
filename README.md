@@ -14,7 +14,8 @@ The idea is simple: a farmer or buyer should be able to see what a crop is actua
 | **US forecasting** | **Real, and honest.** 7-day price forecasts are tested and, on this data, none pass, so the app says "No forecast" and why |
 | **Direction signal** | **Real.** An offline gradient-boosting model that tells you which way a price is likelier to go *if* it moves; shown for the 33 of 66 products where it proved itself on unseen dates |
 | India market prices | Loader built and tested; live data is parked for now, so India pages show clearly labelled demo content |
-| Marketplace listings, news ticker, AI assistant preview, knowledge graph | Demo content, labelled **DEMO** (later phases) |
+| Marketplace listings, news ticker, knowledge graph | Demo content, labelled **DEMO** (later phases) |
+| AI assistant (Price + Forecast tools, number check, saved chats) | Real data, needs `OPENAI_API_KEY` |
 
 Rule we hold ourselves to: **no invented data in the app.** Anything not backed by a real source is labelled demo. Test fixtures are the only made-up numbers, and the app never loads them.
 
@@ -28,10 +29,11 @@ Rule we hold ourselves to: **no invented data in the app.** Anything not backed 
 4. [Why XGBoost and LightGBM](#why-xgboost-and-lightgbm)
 5. [Metrics and results](#metrics-and-results)
 6. [How to read the app's forecast and signal](#how-to-read-the-apps-forecast-and-signal)
-7. [Data sources and commands](#data-sources-and-commands)
-8. [Architecture](#architecture)
-9. [Testing](#testing)
-10. [Known gaps and roadmap](#known-gaps-and-roadmap)
+7. [The AI assistant](#the-ai-assistant)
+8. [Data sources and commands](#data-sources-and-commands)
+9. [Architecture](#architecture)
+10. [Testing](#testing)
+11. [Known gaps and roadmap](#known-gaps-and-roadmap)
 
 ---
 
@@ -201,6 +203,20 @@ Endpoints:
 - `GET /api/prices/summary?country=US` real counts (cached for 10 minutes)
 
 ---
+
+## The AI assistant
+
+Built with LangGraph and `ChatOpenAI`; the agents and their wiring live in one file, `agents_backend.py` (repository root, next to `app.py`).
+
+`supervisor` (small model) decides if a question is about crop prices and which agents it needs; off-topic questions get a polite refusal and no data is touched. `price_agent` and `forecast_agent` (small model, run one after the other) each have their own read-only tools over the same tables the site shows. `research_agent` reaches the outside world through MCP (`mcp_client.py`): web search (Tavily, needs `TAVILY_API_KEY`) and weather (Open-Meteo, no key). Its results are kept apart from prices and the answer labels them as weather or news. `knowledge_agent` answers farming-practice questions from a library of PDF guides (organic certification, rotation, compost, cover crops): PDFs are split into page passages, searched by exact words (BM25) plus meaning (OpenAI embeddings, optional), merged by reciprocal rank fusion, and every fact in the answer cites document and page. If the guides do not cover the question, it says so. Reviewed fact cards (short question/answer pairs a person approved, drafted by the small model and dropped if they contain a number not in the passage) are served first, so common questions cost a fraction of the tokens and cannot drift: `python -m app.assistant.cards draft`, then `review`. Load PDFs with `cd backend && python -m app.assistant.ingest <folder>` (default `knowledge_pdfs/`, not committed). `listing_agent` lets a farmer say "list 500 quintal of tomato at Guntur at the going price". It only drafts: its one tool, `draft_listing`, checks the fields with the same rules as `POST /api/listings` and refuses any price that is not from a price lookup this turn or typed by the user (the code adds the allowed figures; the model cannot supply its own). The graph then stops at an `approval` node with LangGraph's `interrupt`, the chat shows the exact draft with Approve and Reject, and only after Approve does plain code create the listing, once (the API claims the draft with one atomic update, so a double click cannot write twice). Only farmer accounts can draft; a draft is owned by its user (404 for anyone else); paused runs are saved in Postgres (LangGraph's `PostgresSaver`, tables created on first start), so a pending draft survives a server restart and can still be approved; if the saved state is ever gone the draft expires and nothing is written. Set `CHECKPOINTER=memory` to keep them in memory instead. `offer_agent` is the buyer-side twin: a buyer says "message the tomato farmer at Guntur, I offer 2100 per quintal", it finds the listing with `find_listings` (read-only), then `draft_inquiry` prepares the message. An offered price must be a number the buyer typed, and the message may not contain any figure that is not the buyer's or the listing's own. The same approval pause shows the listing, the asking price, the offer and the exact message; only Approve creates the inquiry (the offer line is added by code from the typed number), and only buyer accounts can use it. `composer` (main model) writes the answer in the user's language from the tool results only. `verifier` is plain code: every price-like figure must appear in a tool result, otherwise the composer rewrites (twice at most), and if it still cannot, the answer is shown with a warning naming the figures. The answer streams to the page as it is written, but only up to its first figure: everything after that is held until the check finishes, so an unchecked number never appears and then changes. The checked answer then replaces the draft (if the composer has to redo it, the page drops the first draft).
+
+- Needs sign-in. Chats are private per user, history is kept, daily message limit `ASSISTANT_DAILY_LIMIT` (default 60).
+- Needs `OPENAI_API_KEY` in `.env`. Models: `ASSISTANT_MODEL` (composer, default `gpt-6.2-sol`) and `ASSISTANT_FAST_MODEL` (supervisor and agents, default `gpt-5.4-mini`). Without a key the page says the assistant is not switched on; nothing is faked.
+- Tests use scripted fake chat models, so they run offline and cost nothing.
+- **Evaluation:** `cd backend && python -m evals.run` sends about 80 questions (prices, markets, history, forecasts, weather, vague questions, off-topic and rule-breaking requests, library questions that must contain the right fact, listing requests that must pause for approval and unsupported actions that must not, three other languages, general questions that must fall back to a web search with clickable sources, and buyer offers that must be a paused draft with exactly the price the buyer typed) through the real assistant and scores each by code: right tool used, refusals touched no tool, vague questions were asked back, unknown products got no invented price, every figure grounded. It prints pass rate by kind, tool-selection accuracy, groundedness, median and p95 latency and average tokens, and saves the run to `backend/evals/results/` so two runs can be compared after a prompt change. It costs real model calls; use `--limit 10` for a quick check.
+- **Evals on every pull request:** `.github/workflows/evals.yml` runs a 25-question sample (`--sample 25`, same seed so runs compare; every kind of question is included) on pull requests that touch the assistant, and the whole set from the Actions page ("Run workflow"). `python -m evals.gate` then checks the run against `backend/evals/baseline.json` (pass rate, 100% groundedness, and 100% on the safety kinds: refusals, planted prices, unsupported actions, offers that must not be drafted) and fails the check if a floor is missed; the table appears on the PR's checks page and the full results are kept as an artifact. Setup, once, in the repository's Actions secrets: `OPENAI_API_KEY`, `EVAL_DATABASE_URL` (a Postgres with the price data, the ingested guides and one listing for the offer questions, for example on Neon) and optionally `TAVILY_API_KEY`. Without the secrets (forks) the job is skipped. Raise the floors in `baseline.json` when quality improves.
+- **Tracing (optional):** set `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` in `.env` and every step of every turn (supervisor, each tool call, composer, tokens, time) is recorded in Langfuse. Without keys nothing changes.
+- Next (see `docs/DEVELOPMENT_PLAN.md`): run the evaluation on real data and fix what it shows, then the document knowledge agent.
 
 ## Data sources and commands
 

@@ -29,6 +29,15 @@
 - India CSV import added because the data.gov.in API refused connections from the US; India is parked for now.
 - 44 backend and 25 frontend tests.
 
+## Done (price data, forecasting, signals)
+- US prices real: USDA AMS daily terminal markets (66 products, 11 markets, ~3.77M reports) and NASS monthly; MARS retry/split loader; look-alike lines kept apart; background refresh.
+- Forecasting: simple methods behind a strict, simulation-calibrated gate; on real data none pass, so the app says "No forecast" and why.
+- Offline LightGBM/XGBoost experiment with null and ablation checks; direction signal (AUC 0.708 on unseen dates) built into the app for 33 of 66 products via `python -m ml.predict`.
+- Forecasting page, Market Intelligence signal card, home page with real counts, rotating hero pictures, rewritten README with metrics.
+
+## Next: agentic assistant
+See ARCHITECTURE.md (Assistant) and DEVELOPMENT_PLAN.md. Open decisions: LLM provider key, embeddings model, PDFs, Tavily key.
+
 ## Not verified yet
 - The Agmarknet adapter has never run against the real API (the build environment cannot reach it). Run `python -m app.prices.ingest probe` with a `DATA_GOV_IN_API_KEY` and fix the parser if the real field names differ. Test fixtures are invented format samples, not market data.
 - The NASS adapter has not run against the real API either (build environment cannot reach it): run `probe-nass` with a key first. USDA AMS Market News (terminal/grain markets) is not built.

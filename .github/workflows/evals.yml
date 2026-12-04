@@ -1,0 +1,80 @@
+name: Assistant evals
+
+# Runs the assistant against real questions with real models and fails the check if quality drops below evals/baseline.json.
+# Pull requests run a 25-question sample (every kind of question is included); "Run workflow" on the Actions page runs more.
+#
+# One-time setup, in the repository's Settings > Secrets and variables > Actions:
+#   OPENAI_API_KEY       the model key
+#   EVAL_DATABASE_URL    a Postgres database that already has the price data, the ingested guide PDFs and (for the offer questions) a listing
+#                        (a Neon database works; this workflow only reads it, apart from short-lived assistant checkpoint rows)
+#   TAVILY_API_KEY       web search (optional; the web questions fail without it)
+# Without these secrets (for example on a pull request from a fork) the job is skipped, not failed.
+
+on:
+  pull_request:
+    paths:
+      - "agents_backend.py"
+      - "mcp_client.py"
+      - "backend/app/assistant/**"
+      - "backend/evals/**"
+      - "backend/requirements.txt"
+      - ".github/workflows/evals.yml"
+  workflow_dispatch:
+    inputs:
+      sample:
+        description: "How many questions to run (0 = all of them)"
+        default: "0"
+
+# A new push to the same pull request cancels the older, now pointless run (and its model cost).
+concurrency:
+  group: evals-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+      DATABASE_URL: ${{ secrets.EVAL_DATABASE_URL }}
+      SAMPLE: ${{ github.event_name == 'workflow_dispatch' && inputs.sample || '25' }}
+    steps:
+      - name: Skip when the secrets are not available
+        if: env.OPENAI_API_KEY == '' || env.DATABASE_URL == ''
+        run: echo "::notice::OPENAI_API_KEY or EVAL_DATABASE_URL is not set for this run (forks do not get secrets), so the evals were skipped."
+
+      - uses: actions/checkout@v4
+        if: env.OPENAI_API_KEY != '' && env.DATABASE_URL != ''
+
+      - uses: actions/setup-python@v5
+        if: env.OPENAI_API_KEY != '' && env.DATABASE_URL != ''
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install
+        if: env.OPENAI_API_KEY != '' && env.DATABASE_URL != ''
+        run: pip install -r backend/requirements.txt
+
+      - name: Run the evals
+        if: env.OPENAI_API_KEY != '' && env.DATABASE_URL != ''
+        working-directory: backend
+        run: python -m evals.run --country US --sample "$SAMPLE" --out "$RUNNER_TEMP/eval-results.json"
+
+      - name: Check against the baseline
+        if: env.OPENAI_API_KEY != '' && env.DATABASE_URL != ''
+        working-directory: backend
+        run: python -m evals.gate "$RUNNER_TEMP/eval-results.json"
+
+      - name: Keep the full results
+        if: always() && env.OPENAI_API_KEY != '' && env.DATABASE_URL != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-results
+          path: ${{ runner.temp }}/eval-results.json
+          if-no-files-found: ignore

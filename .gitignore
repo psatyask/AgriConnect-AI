@@ -228,3 +228,6 @@ frontend/dist/
 *.tsbuildinfo
 .env
 backend/ams_*.json
+# Node.js package lock files
+package-lock.json
+backend/package-lock.json

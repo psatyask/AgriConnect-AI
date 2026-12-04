@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from datetime import date
 
-from sqlalchemy import Boolean, Date, DateTime, Enum, Float, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Date, DateTime, Enum, Float, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -167,3 +167,90 @@ class SignalEvidence(Base):
     passes: Mapped[bool] = mapped_column(Boolean)
     evaluated_through: Mapped[date] = mapped_column(Date)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AssistantSession(Base):
+    """One chat. Owned by one user; other users get a 404."""
+
+    __tablename__ = "assistant_sessions"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    country: Mapped[str] = mapped_column(String(2))
+    title: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AssistantMessage(Base):
+    __tablename__ = "assistant_messages"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    session_id: Mapped[int] = mapped_column(ForeignKey("assistant_sessions.id", ondelete="CASCADE"), index=True)
+    role: Mapped[str] = mapped_column(String(10))            # user | assistant
+    content: Mapped[str] = mapped_column(Text)
+    tools: Mapped[list | None] = mapped_column(JSON, nullable=True)       # which tools ran (name + arguments), for transparency
+    sources: Mapped[list | None] = mapped_column(JSON, nullable=True)     # what the numbers came from (label + report date)
+    unverified: Mapped[list | None] = mapped_column(JSON, nullable=True)  # figures the grounding check could not match to data
+    tokens_in: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    tokens_out: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class KnowledgeDoc(Base):
+    """A PDF in the library (organic farming guides, extension factsheets). Ingested once, identified by its content hash."""
+
+    __tablename__ = "knowledge_docs"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(200))
+    sha256: Mapped[str] = mapped_column(String(64), unique=True)
+    pages: Mapped[int] = mapped_column(Integer)
+    ingested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class KnowledgeChunk(Base):
+    """A passage of one page. Searched by keywords (Postgres full text) and by meaning (embedding)."""
+
+    __tablename__ = "knowledge_chunks"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    doc_id: Mapped[int] = mapped_column(ForeignKey("knowledge_docs.id", ondelete="CASCADE"), index=True)
+    page: Mapped[int] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(Text)
+    embedding: Mapped[list | None] = mapped_column(JSON, nullable=True)  # filled when an embedding key is available
+
+
+class KnowledgeCard(Base):
+    """A short, human-reviewed answer taken from one passage. Served before the passage search (cheaper and steadier).
+    Only status "approved" cards are ever shown to the assistant; "draft" cards wait for review."""
+
+    __tablename__ = "knowledge_cards"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    chunk_id: Mapped[int | None] = mapped_column(ForeignKey("knowledge_chunks.id", ondelete="SET NULL"), nullable=True, index=True)
+    doc_id: Mapped[int] = mapped_column(ForeignKey("knowledge_docs.id", ondelete="CASCADE"), index=True)
+    page: Mapped[int] = mapped_column(Integer)
+    question: Mapped[str] = mapped_column(Text)
+    answer: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(10), default="draft", index=True)  # draft | approved | rejected
+    embedding: Mapped[list | None] = mapped_column(JSON, nullable=True)  # of the question; filled on approval when a key exists
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AssistantAction(Base):
+    """Something the assistant prepared that changes data (a draft listing). Nothing is written until the user approves it.
+    The status moves pending -> approved or rejected (or expired if the server forgot the paused run), and only once."""
+
+    __tablename__ = "assistant_actions"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)  # also the id of the paused graph run
+    session_id: Mapped[int] = mapped_column(ForeignKey("assistant_sessions.id", ondelete="CASCADE"), index=True)
+    message_id: Mapped[int | None] = mapped_column(ForeignKey("assistant_messages.id", ondelete="SET NULL"), nullable=True, index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(30))                 # create_listing
+    draft: Mapped[dict] = mapped_column(JSON)                     # exactly what will be written if approved
+    status: Mapped[str] = mapped_column(String(10), default="pending", index=True)  # pending | approved | rejected | expired
+    result_id: Mapped[str | None] = mapped_column(String(40), nullable=True)        # the listing id once created
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

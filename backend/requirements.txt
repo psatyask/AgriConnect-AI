@@ -11,3 +11,12 @@ requests>=2.32
 # tests
 pytest>=8.0
 httpx>=0.27
+langgraph>=1.0
+langgraph-checkpoint-postgres>=3.0  # saves paused (awaiting approval) runs in Postgres
+psycopg-pool>=3.2
+langchain-openai>=1.0
+langchain-core>=1.0
+langchain-mcp-adapters>=0.1
+mcp>=1.0
+langfuse>=3.0  # optional tracing; only used when LANGFUSE keys are set
+pypdf>=5.0

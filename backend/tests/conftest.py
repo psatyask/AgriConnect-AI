@@ -1,10 +1,13 @@
 import os
+import sys
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 # Tests need a real PostgreSQL database (docker compose up -d db). They wipe the tables, so use a test DB.
+sys.path.append(str(Path(__file__).resolve().parents[2]))  # repository root, where agents_backend.py lives
 os.environ.setdefault("DATABASE_URL", "postgresql+psycopg://agri:agri_dev_pw@localhost:5432/agriconnect")
 os.environ["PRICE_REFRESH_HOURS"] = "0"  # tests never start the background refresh
 os.environ["GOOGLE_OAUTH_CLIENT_ID"] = "test-client-id.apps.googleusercontent.com"
@@ -18,7 +21,7 @@ from app.main import app  # noqa: E402
 def clean_db():
     Base.metadata.create_all(engine)
     with engine.begin() as c:
-        c.execute(text("TRUNCATE price_observations, price_signals, signal_evidence, inquiries, listings, auth_sessions, users CASCADE"))
+        c.execute(text("TRUNCATE assistant_actions, knowledge_cards, knowledge_chunks, knowledge_docs, assistant_messages, assistant_sessions, price_observations, price_signals, signal_evidence, inquiries, listings, auth_sessions, users CASCADE"))
     yield
 
 
