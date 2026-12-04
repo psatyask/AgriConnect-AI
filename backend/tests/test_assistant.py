@@ -628,3 +628,22 @@ def test_token_counts_still_come_from_a_streamed_answer(client, use_llm, prices)
     with SessionLocal() as db:
         m = db.query(AssistantMessage).filter_by(role="assistant").one()
         assert m.tokens_in > 0 and m.tokens_out > 0
+
+
+def test_passages_that_do_not_answer_the_question_also_fall_back_to_the_web(client, use_llm, library, monkeypatch):
+    import agents_backend
+    monkeypatch.setattr(agents_backend, "_run_research", lambda n, a: {"data": "Starting organic farming usually means a 3-year transition.", "sources": ["Web search (Tavily), not a price source"]})
+    login(client)
+    # the library returns a passage (it mentions organic), but the agent judges that it does not answer "what is it / how to start"
+    m = use_llm([GATE_KNOWLEDGE, call("search_knowledge", query="organic harvest prohibited substances"), "Only rules, not an introduction.\ncovers: no",
+                 call("web_search", query="what is organic farming"), "found"], ["From web search: usually a 3-year transition."])
+    answer = next(d for e, d in events(chat(client, "organic prohibited substances harvest what is it and how do I start?")) if e == "answer")
+    assert {"source": "Web search (Tavily), not a price source"} in answer["sources"] and "library had nothing" in m.fast.seen[3]
+
+
+def test_passages_that_do_answer_keep_the_web_out(client, use_llm, library, monkeypatch):
+    import agents_backend
+    monkeypatch.setattr(agents_backend, "_run_research", lambda n, a: pytest.fail("no web search when the guides answered"))
+    login(client)
+    use_llm([GATE_KNOWLEDGE, call("search_knowledge", query="months before harvest"), "A passage answers it.\ncovers: yes"], ["36 months (Transitioning to Organic Production, p. 26)."])
+    assert next(d for e, d in events(chat(client, "months before harvest prohibited substances?")) if e == "answer")["sources"]

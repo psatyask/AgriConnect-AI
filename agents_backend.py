@@ -231,6 +231,11 @@ call draft_inquiry with its listing_id and a short polite message in the user's 
 Put an offered price in offer_price ONLY if the user typed one, and the unit they gave in offer_unit; never put figures in the message that the user did not give.
 A person approves every draft; you cannot send anything."""
 
+KNOWLEDGE_EXTRA = """
+After you have read the library results, end your reply with exactly one last line: "covers: yes" if the passages or the reviewed answer
+really answer what the user asked, or "covers: no" if they only mention the topic or are about something else (for example the user asks what a
+practice is, how to start, or what it costs, and the passages are only about rules)."""
+
 WEB_FALLBACK_EXTRA = """
 The guide library had nothing on this question. Call web_search once, with a short English query that matches what the user asked
 (a general explanation, how to get started, typical costs). Do not search for prices of crops."""
@@ -445,7 +450,7 @@ def build_graph(db: Session, models: Models, emit: Emit = lambda *_: None):
     web_only = [sp for sp in RESEARCH_SPECS if sp["function"]["name"] == "web_search"]
     graph.add_node("web_fallback", make_agent("web_fallback", {"web_search"}, web_only, lambda _c, n, a: _run_research(n, a), "research", extra_prompt=lambda st: WEB_FALLBACK_EXTRA))
     knowledge_specs = [_tool_spec(n) for n in sorted(KNOWLEDGE_TOOLS)]
-    graph.add_node("knowledge_agent", make_agent("knowledge_agent", KNOWLEDGE_TOOLS, knowledge_specs, db_tool, "knowledge"))
+    graph.add_node("knowledge_agent", make_agent("knowledge_agent", KNOWLEDGE_TOOLS, knowledge_specs, db_tool, "knowledge", extra_prompt=lambda st: KNOWLEDGE_EXTRA))
     listing_specs = [_tool_spec(n) for n in sorted(LISTING_TOOLS)]
     draft_agent = make_agent("listing_agent", LISTING_TOOLS, listing_specs, db_tool, "drafts",
                              extra_prompt=lambda st: LISTING_EXTRA.format(evidence=json.dumps(st.get("evidence", []), default=str)[:6000]))
@@ -502,8 +507,14 @@ def build_graph(db: Session, models: Models, emit: Emit = lambda *_: None):
     graph.add_edge(START, "supervisor")
     graph.add_conditional_edges("supervisor", after_supervisor, [*AGENT_ORDER, END])
     def library_had_nothing(state: State) -> bool:
-        """The knowledge agent ran, but no reviewed card and no passage came back."""
-        return not any(k["result"].get("reviewed_answer") or k["result"].get("passages") for k in state.get("knowledge", []))
+        """Did the guides fail to answer? Either nothing came back, or the knowledge agent read what came back and said it does not cover the question.
+        A reviewed card always counts as an answer."""
+        if any(k["result"].get("reviewed_answer") for k in state.get("knowledge", [])):
+            return False
+        if not any(k["result"].get("passages") for k in state.get("knowledge", [])):
+            return True
+        last = next((n for n in reversed(state.get("notes", [])) if n.startswith("knowledge_agent:")), "")
+        return "covers: no" in last.lower()
 
     for agent in AGENT_ORDER[:-1]:  # after each agent: the next selected one, or the composer; the two writers end at approval instead
         later = AGENT_ORDER[AGENT_ORDER.index(agent) + 1:]
