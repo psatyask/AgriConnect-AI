@@ -21,7 +21,7 @@ LIBRARY = ["search_knowledge"]
 MUST = {
     "lib-1": ["36 months"],
     "lib-2": ["24"],
-    "lib-3": ["90 days"],
+    "lib-3": ["120 days"],
     "lib-4": ["50%", "500"],
     "lib-5": ["95"],
     "lib-6": ["second day"],
