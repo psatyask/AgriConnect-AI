@@ -9,7 +9,7 @@ import { getDemo } from '../data/demo'
 import { formatMoney, formatNumber } from '../utils/format'
 import PriceChart from '../components/PriceChart'
 import HeroCarousel from '../components/art/HeroCarousel'
-import { FieldBand, HeroPattern, MiniGraph } from '../components/art/Decor'
+import { FieldBand, HeroPattern } from '../components/art/Decor'
 import { LANGUAGES } from '../config/languages'
 import CropIcon, { cropBg } from '../components/art/CropIcon'
 import { Card, DemoBadge, EmptyRegion, Section, btnGhost, btnPrimary } from '../components/ui'
@@ -161,14 +161,6 @@ export default function Home() {
           </div>
           <div><p className="text-sm" style={{ color: 'var(--muted)' }}>{t('pages.limits')}</p>
             <Link to="/assistant" className={`${btnGhost} mt-4`}>{t('hero.ask')}</Link></div>
-        </Card>
-      </Section>
-
-      <Section title={t('home.knowledgePreview')} badge>
-        <Card className="grid items-center gap-4 md:grid-cols-2">
-          {demo && <MiniGraph center={demo.graph.crop} nodes={[demo.graph.disease, demo.graph.market, demo.graph.soil, demo.graph.program]} />}
-          <div><p className="text-sm" style={{ color: 'var(--muted)' }}>{demo ? `${demo.graph.crop} → ${demo.graph.disease}, ${demo.graph.market}, ${demo.graph.soil}, ${demo.graph.program}` : ''}</p>
-            <Link to="/knowledge" className={`${btnGhost} mt-4`}>{t('nav.knowledge')}</Link></div>
         </Card>
       </Section>
 

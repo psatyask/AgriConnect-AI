@@ -3,7 +3,7 @@ import Navbar from './components/Navbar'
 import NewsTicker from './components/NewsTicker'
 import Home from './pages/Home'
 import { Forecasting, Intelligence, Marketplace } from './pages/Market'
-import { Assistant, Knowledge } from './pages/Assistant'
+import { Assistant } from './pages/Assistant'
 import { BuyerArea, FarmerArea, Login } from './pages/Account'
 
 export default function App() {
@@ -17,7 +17,6 @@ export default function App() {
         <Route path="/intelligence" element={<Intelligence />} />
         <Route path="/forecasting" element={<Forecasting />} />
         <Route path="/assistant" element={<Assistant />} />
-        <Route path="/knowledge" element={<Knowledge />} />
         <Route path="/login" element={<Login />} />
         <Route path="/dashboard/farmer" element={<FarmerArea />} />
         <Route path="/dashboard/buyer" element={<BuyerArea />} />

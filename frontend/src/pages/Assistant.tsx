@@ -5,10 +5,9 @@ import { useTranslation } from 'react-i18next'
 import { useRegion } from '../context/RegionContext'
 import { useLanguage } from '../context/LanguageContext'
 import { useAuth } from '../context/AuthContext'
-import { getDemo } from '../data/demo'
 import { assistantStatus, decideAction, deleteSession, listSessions, loadSession, streamChat, type ChatAction, type ChatMessage } from '../api/assistant'
 import { ApiError } from '../api/client'
-import { Card, DemoBadge, EmptyRegion, btnPrimary } from '../components/ui'
+import { Card, btnPrimary } from '../components/ui'
 
 const TOOL_KEYS = ['list_markets', 'get_prices', 'compare_markets', 'price_history', 'get_forecast', 'get_signal', 'list_signals', 'web_search', 'weather_current', 'weather_forecast', 'search_knowledge', 'draft_listing']
 
@@ -164,35 +163,6 @@ export function Assistant() {
         </div>
         {body}
       </Card>
-    </main>
-  )
-}
-
-export function Knowledge() {
-  const { t } = useTranslation()
-  const { region } = useRegion()
-  const g = getDemo(region.code)?.graph
-  const nodes = g ? [[g.disease, 'AFFECTED_BY'], [g.market, 'SOLD_AT'], [g.soil, 'SUITABLE_FOR'], [g.program, 'APPLIES_TO']] : []
-  const pos = [[110, 70], [490, 70], [110, 270], [490, 270]]
-  return (
-    <main className="mx-auto max-w-6xl px-4 py-8">
-      <div className="mb-5 flex items-center gap-3"><h1 className="font-display text-3xl font-extrabold">{t('nav.knowledge')}</h1><DemoBadge /></div>
-      {g ? (
-        <Card>
-          <svg viewBox="0 0 600 340" className="w-full" role="img" aria-label={`${g.crop}: ${nodes.map((n) => n[0]).join(', ')}`}>
-            {nodes.map(([name, rel], i) => (
-              <g key={name}>
-                <line x1="300" y1="170" x2={pos[i][0]} y2={pos[i][1]} stroke="currentColor" opacity=".4" />
-                <text x={(300 + pos[i][0]) / 2} y={(170 + pos[i][1]) / 2 - 4} textAnchor="middle" fontSize="10" fill="currentColor" opacity=".7">{rel}</text>
-                <circle cx={pos[i][0]} cy={pos[i][1]} r="38" fill="#1d4ed8" opacity=".85" />
-                <text x={pos[i][0]} y={pos[i][1] + 4} textAnchor="middle" fontSize="11" fill="#fff">{name}</text>
-              </g>
-            ))}
-            <circle cx="300" cy="170" r="46" fill="#15803d" /><text x="300" y="175" textAnchor="middle" fontSize="13" fill="#fff">{g.crop}</text>
-          </svg>
-          <p className="text-xs" style={{ color: 'var(--muted)' }}>Demo graph, not from the knowledge base. Real nodes will show sources, page numbers and confidence.</p>
-        </Card>
-      ) : <EmptyRegion />}
     </main>
   )
 }

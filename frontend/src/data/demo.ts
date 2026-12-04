@@ -22,7 +22,6 @@ export interface DemoData {
   chartUnit: string
   dashboard: { active: number; inventory: number; sold: number; inquiries: number; unit: string }
   questions: string[]
-  graph: { crop: string; disease: string; market: string; soil: string; program: string }
 }
 
 function makeSeries(base: number[], fc: number[]) {
@@ -53,7 +52,6 @@ export const DEMO: Record<string, DemoData> = {
     chartUnit: 'quintal',
     dashboard: { active: 4, inventory: 120, sold: 85, inquiries: 3, unit: 'quintal' },
     questions: ['Where should I sell my tomatoes near Repalle?', 'Find buyers looking for 2,000 kg of onions', 'Explain early blight'],
-    graph: { crop: 'Tomato', disease: 'Early blight', market: 'Demo market A', soil: 'Black soil', program: 'Demo scheme' },
   },
   US: {
     news: [
@@ -76,7 +74,6 @@ export const DEMO: Record<string, DemoData> = {
     chartUnit: 'bushel',
     dashboard: { active: 3, inventory: 12000, sold: 6500, inquiries: 2, unit: 'bushel' },
     questions: ['Compare corn prices across Iowa markets', 'Should I sell my crop today or wait?', 'Show agricultural programs available in Alabama'],
-    graph: { crop: 'Corn', disease: 'Gray leaf spot', market: 'Demo market A', soil: 'Loam', program: 'Demo program' },
   },
 }
 
