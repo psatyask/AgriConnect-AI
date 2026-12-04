@@ -107,3 +107,32 @@ test('an expired draft is marked expired and the reason is shown', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent(/expired/)
   expect(screen.getByText('Expired')).toBeInTheDocument()
 })
+
+test('the empty chat greets the user by first name and shows four prompt cards that send the question when clicked', async () => {
+  const calls = mockApi({ me: ME, chat: sse([['answer', { text: 'ok', sources: [], unverified: [] }], ['done', {}]]) })
+  page()
+  expect(await screen.findByRole('heading', { name: 'Hi A, what would you like to know?' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: /How many days before harvest can raw manure be applied/ }))
+  const sent = JSON.parse(calls.find((c) => c.url === '/api/assistant/chat')!.body!)
+  expect(sent.message).toBe('How many days before harvest can raw manure be applied?')
+})
+
+test('answers are rendered as formatted text, not raw markdown symbols', async () => {
+  mockApi({ me: ME, chat: sse([['answer', { text: 'It is **120 days** before harvest.\n\n- keep records\n- use compost', sources: [], unverified: [] }], ['done', {}]]) })
+  page()
+  await userEvent.type(await screen.findByRole('textbox'), 'manure?{Enter}')
+  expect((await screen.findByText('120 days')).tagName).toBe('STRONG')
+  expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(expect.arrayContaining(['keep records', 'use compost']))
+  expect(screen.queryByText(/\*\*/)).toBeNull()
+})
+
+test('an answer can be copied and the button confirms it', async () => {
+  const writeText = vi.fn(async () => {})
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+  mockApi({ me: ME, chat: sse([['answer', { text: 'Guntur is cheapest.', sources: [], unverified: [] }], ['done', {}]]) })
+  page()
+  await userEvent.type(await screen.findByRole('textbox'), 'cheapest?{Enter}')
+  await userEvent.click(await screen.findByRole('button', { name: 'Copy answer' }))
+  expect(writeText).toHaveBeenCalledWith('Guntur is cheapest.')
+  expect(await screen.findByText('Copied')).toBeInTheDocument()
+})

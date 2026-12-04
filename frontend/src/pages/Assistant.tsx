@@ -2,14 +2,27 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { ArrowUp, BarChart3, BookOpen, Check, CloudSun, Copy, ListChecks, Sprout, Store, Trash2, TrendingUp } from 'lucide-react'
 import { useRegion } from '../context/RegionContext'
 import { useLanguage } from '../context/LanguageContext'
 import { useAuth } from '../context/AuthContext'
 import { assistantStatus, decideAction, deleteSession, listSessions, loadSession, streamChat, type ChatAction, type ChatMessage } from '../api/assistant'
 import { ApiError } from '../api/client'
-import { Card, btnPrimary } from '../components/ui'
+import { HeroPattern } from '../components/art/Decor'
+import { Markdown } from '../components/assistant/Markdown'
+import { btnPrimary } from '../components/ui'
 
 const TOOL_KEYS = ['list_markets', 'get_prices', 'compare_markets', 'price_history', 'get_forecast', 'get_signal', 'list_signals', 'web_search', 'weather_current', 'weather_forecast', 'search_knowledge', 'draft_listing']
+const line = { borderColor: 'var(--border)' }
+
+/** The assistant's face: a small leaf on forest green. */
+function Avatar({ pulse = false }: { pulse?: boolean }) {
+  return (
+    <span aria-hidden className={`flex size-8 shrink-0 items-center justify-center rounded-full ${pulse ? 'animate-pulse' : ''}`} style={{ background: 'var(--forest-surface)' }}>
+      <Sprout size={17} color="#84cc16" />
+    </span>
+  )
+}
 
 /** The approval card: the exact draft, and two buttons. Nothing is saved until Approve. */
 function DraftCard({ action, busy, onDecide }: { action: ChatAction; busy: boolean; onDecide: (approved: boolean) => void }) {
@@ -21,20 +34,20 @@ function DraftCard({ action, busy, onDecide }: { action: ChatAction; busy: boole
     [t('assistant.draft.price'), `${Number(d.price).toLocaleString()} ${d.currency} / ${unit}`], [t('assistant.draft.place'), d.place || '-'],
   ]
   return (
-    <div className="mt-3 rounded-xl border p-3" style={{ borderColor: 'var(--border)' }} aria-label={t('assistant.draft.title')}>
-      <div className="mb-2 flex items-center justify-between">
-        <span className="font-medium">{t('assistant.draft.title')}</span>
-        <span className="rounded-full border px-2 py-0.5 text-xs" style={{ borderColor: 'var(--border)' }}>{t(`assistant.draft.${action.status}`)}</span>
+    <div className="mt-3 max-w-md rounded-xl border p-4" style={{ borderColor: 'var(--color-brand)', background: 'var(--bg)' }} aria-label={t('assistant.draft.title')}>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <span className="flex items-center gap-2 font-display font-extrabold"><ListChecks size={18} aria-hidden style={{ color: 'var(--link)' }} />{t('assistant.draft.title')}</span>
+        <span className="rounded-full border px-2.5 py-0.5 text-xs font-medium" style={line}>{t(`assistant.draft.${action.status}`)}</span>
       </div>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-        {rows.map(([k, v]) => <div key={k} className="contents"><dt style={{ color: 'var(--muted)' }}>{k}</dt><dd className="text-right">{v}</dd></div>)}
+      <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
+        {rows.map(([k, v]) => <div key={k} className="contents"><dt style={{ color: 'var(--muted)' }}>{k}</dt><dd className="text-right font-medium">{v}</dd></div>)}
       </dl>
       {action.status === 'pending' && (
         <>
-          <p className="mt-2 text-xs" style={{ color: 'var(--muted)' }}>{t('assistant.draft.note')}</p>
+          <p className="mt-3 text-xs" style={{ color: 'var(--muted)' }}>{t('assistant.draft.note')}</p>
           <div className="mt-3 flex gap-2">
             <button type="button" className={btnPrimary} disabled={busy} onClick={() => onDecide(true)}>{t('assistant.draft.approve')}</button>
-            <button type="button" className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: 'var(--border)' }} disabled={busy} onClick={() => onDecide(false)}>{t('assistant.draft.reject')}</button>
+            <button type="button" className="min-h-11 rounded-xl border px-4 text-sm font-semibold hover:bg-brand/10" style={line} disabled={busy} onClick={() => onDecide(false)}>{t('assistant.draft.reject')}</button>
           </div>
         </>
       )}
@@ -56,6 +69,7 @@ export function Assistant() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [text, setText] = useState('')
+  const [copied, setCopied] = useState(-1)
   const end = useRef<HTMLDivElement>(null)
   useEffect(() => { end.current?.scrollIntoView?.({ block: 'end' }) }, [msgs, live])
 
@@ -96,73 +110,125 @@ export function Assistant() {
     setDeciding('')
   }
   const toolLabel = (n: string) => (TOOL_KEYS.includes(n) ? t(`assistant.tool.${n}`) : n)
+  const copy = async (i: number, content: string) => {
+    try { await navigator.clipboard.writeText(content); setCopied(i); setTimeout(() => setCopied(-1), 1500) } catch { /* clipboard blocked: nothing to do */ }
+  }
+
+  const firstName = (user?.name || '').split(' ')[0]
+  const prompts: [typeof BarChart3, string, string][] = [
+    [BarChart3, t('assistant.prompts.price'), t('assistant.q1')], [Store, t('assistant.prompts.compare'), t('assistant.q2')],
+    [TrendingUp, t('assistant.prompts.forecast'), t('assistant.q3')], [BookOpen, t('assistant.prompts.guides'), t('assistant.q4')],
+  ]
 
   const body = loading ? null : !user ? (
-    <p className="text-sm">{t('assistant.signIn')} <Link className="underline" to="/login">{t('nav.login')}</Link></p>
+    <p className="p-6 text-sm">{t('assistant.signIn')} <Link className="underline" to="/login">{t('nav.login')}</Link></p>
   ) : status.data && !status.data.configured ? (
-    <p className="rounded-xl border p-4 text-sm" style={{ borderColor: 'var(--border)' }}>{t('assistant.notConfigured')}</p>
+    <p className="m-6 rounded-xl border p-4 text-sm" style={line}>{t('assistant.notConfigured')}</p>
   ) : (
     <>
-      <div className="flex-1 space-y-3 overflow-y-auto" aria-live="polite">
-        {msgs.length === 0 && (
-          <div className="space-y-3">
-            <p className="text-sm" style={{ color: 'var(--muted)' }}>{t('assistant.intro')}</p>
-            <div className="flex flex-wrap gap-2">
-              {(['q1', 'q2', 'q3'] as const).map((k) => (
-                <button key={k} type="button" onClick={() => send(t(`assistant.${k}`))} className="rounded-full border px-3 py-1 text-xs" style={{ borderColor: 'var(--border)' }}>{t(`assistant.${k}`)}</button>
-              ))}
+      <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6" aria-live="polite">
+        <div className="mx-auto flex min-h-full max-w-3xl flex-col gap-5">
+          {msgs.length === 0 && (
+            <div className="my-auto py-4">
+              <h2 className="font-display text-2xl font-extrabold sm:text-3xl">{firstName ? t('assistant.greeting', { name: firstName }) : t('assistant.greetingAnon')}</h2>
+              <div className="mt-6 grid gap-3 sm:grid-cols-2">
+                {prompts.map(([Icon, label, q]) => (
+                  <button key={label} type="button" onClick={() => send(q)}
+                    className="group flex min-h-24 items-start gap-3 rounded-xl border p-4 text-left transition-colors hover:border-brand hover:bg-brand/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime" style={line}>
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand/10" style={{ color: 'var(--link)' }}><Icon size={18} aria-hidden /></span>
+                    <span><span className="block text-xs font-semibold" style={{ color: 'var(--muted)' }}>{label}</span><span className="mt-0.5 block text-sm font-medium">{q}</span></span>
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
-        )}
-        {msgs.map((m, i) => m.role === 'user' ? (
-          <div key={i} className="ml-auto w-fit max-w-[85%] rounded-2xl bg-forest px-4 py-3 text-sm text-white">{m.content}</div>
-        ) : (
-          <div key={i} className="max-w-[90%] rounded-2xl p-4 text-sm" style={{ background: 'var(--bg)' }}>
-            <p className="whitespace-pre-wrap">{m.content}</p>
-            {m.action && <DraftCard action={m.action} busy={deciding === m.action.id} onDecide={(ok) => decide(m.action!.id, ok)} />}
-            {m.unverified && m.unverified.length > 0 && (
-              <p role="alert" className="mt-2 text-xs" style={{ color: 'var(--down)' }}>{t('assistant.unverified', { figures: m.unverified.join(', ') })}</p>
-            )}
-            {m.sources && m.sources.length > 0 && <p className="mt-2 text-xs" style={{ color: 'var(--muted)' }}>{t('assistant.sources')}: {m.sources.map((s) => s.source).join('; ')}</p>}
-          </div>
-        ))}
-        {busy && (
-          <div className="max-w-[90%] rounded-2xl p-4 text-sm" style={{ background: 'var(--bg)' }}>
-            {live.map((n, i) => <span key={i} className="mr-2 inline-block rounded-full border px-2 py-0.5 text-xs" style={{ borderColor: 'var(--border)' }}>{toolLabel(n)}</span>)}
-            <span style={{ color: 'var(--muted)' }}>{t('assistant.working')}</span>
-          </div>
-        )}
-        {error && <p role="alert" className="text-sm" style={{ color: 'var(--down)' }}>{error}</p>}
-        <div ref={end} />
+          )}
+          {msgs.map((m, i) => m.role === 'user' ? (
+            <div key={i} className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md px-4 py-2.5 text-[15px] text-white" style={{ background: 'var(--forest-surface)' }}>{m.content}</div>
+          ) : (
+            <div key={i} className="flex gap-3">
+              <Avatar />
+              <div className="min-w-0 flex-1">
+                <Markdown text={m.content} />
+                {m.action && <DraftCard action={m.action} busy={deciding === m.action.id} onDecide={(ok) => decide(m.action!.id, ok)} />}
+                {m.unverified && m.unverified.length > 0 && (
+                  <p role="alert" className="mt-3 rounded-lg border px-3 py-2 text-xs" style={{ borderColor: 'var(--down)', color: 'var(--down)' }}>{t('assistant.unverified', { figures: m.unverified.join(', ') })}</p>
+                )}
+                {m.sources && m.sources.length > 0 && (
+                  <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs" style={{ color: 'var(--muted)' }}>
+                    <span className="font-medium">{t('assistant.sources')}</span>
+                    {m.sources.map((s) => <span key={s.source} className="rounded-full border px-2.5 py-0.5" style={line}>{s.source}</span>)}
+                  </div>
+                )}
+                <div className="mt-2 flex flex-wrap items-center gap-3 text-xs" style={{ color: 'var(--muted)' }}>
+                  <button type="button" className="inline-flex min-h-8 items-center gap-1.5 rounded-md px-1.5 hover:bg-brand/10" onClick={() => copy(i, m.content)} aria-label={t('assistant.copy')}>
+                    {copied === i ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}{copied === i ? t('assistant.copied') : t('assistant.copy')}
+                  </button>
+                  {m.tools && m.tools.length > 0 && <span>{t('assistant.lookedUp')}: {[...new Set(m.tools.map((x) => toolLabel(x.name)))].join(' · ')}</span>}
+                </div>
+              </div>
+            </div>
+          ))}
+          {busy && (
+            <div className="flex gap-3" role="status">
+              <Avatar pulse />
+              <div className="pt-1.5">
+                <div className="mb-2 flex flex-wrap gap-1.5">
+                  {live.map((n, i) => <span key={i} className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs" style={line}><Check size={12} aria-hidden style={{ color: 'var(--link)' }} />{toolLabel(n)}</span>)}
+                </div>
+                <span className="inline-flex items-center gap-1.5 text-sm" style={{ color: 'var(--muted)' }}><span className="dot" /><span className="dot" /><span className="dot" /><span className="ml-1">{t('assistant.working')}</span></span>
+              </div>
+            </div>
+          )}
+          {error && <p role="alert" className="text-sm" style={{ color: 'var(--down)' }}>{error}</p>}
+          <div ref={end} />
+        </div>
       </div>
-      <p className="text-xs" style={{ color: 'var(--muted)' }}>{t('assistant.limits')}</p>
-      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void send(text) }}>
-        <input value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} disabled={busy}
-          className="min-h-11 flex-1 rounded-xl border bg-transparent px-3 text-sm" style={{ borderColor: 'var(--border)' }}
-          placeholder={t('pages.askPlaceholder')} aria-label={t('pages.askPlaceholder')} />
-        <button className={btnPrimary} disabled={busy || !text.trim()}>{t('pages.send')}</button>
-      </form>
+      <div className="border-t px-4 pb-3 pt-3 sm:px-6" style={line}>
+        <form className="mx-auto flex max-w-3xl items-center gap-2 rounded-2xl border py-1.5 pl-4 pr-1.5 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/20" style={{ ...line, background: 'var(--bg)' }}
+          onSubmit={(e) => { e.preventDefault(); void send(text) }}>
+          <input value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} disabled={busy}
+            className="min-h-10 flex-1 bg-transparent text-[15px] outline-none"
+            placeholder={t('pages.askPlaceholder')} aria-label={t('pages.askPlaceholder')} />
+          <button className="flex size-10 items-center justify-center rounded-xl bg-brand text-white transition-opacity hover:opacity-90 disabled:opacity-40" disabled={busy || !text.trim()} aria-label={t('pages.send')}>
+            <ArrowUp size={18} aria-hidden />
+          </button>
+        </form>
+        <p className="mx-auto mt-2 max-w-3xl text-center text-xs" style={{ color: 'var(--muted)' }}>{t('assistant.limits')}</p>
+      </div>
     </>
   )
 
+  const scope: [typeof BarChart3, string][] = [[BarChart3, t('assistant.scope.prices')], [TrendingUp, t('assistant.scope.forecasts')], [CloudSun, t('assistant.scope.weather')], [BookOpen, t('assistant.scope.guides')]]
   return (
-    <main className="mx-auto grid max-w-6xl gap-5 px-4 py-8 md:grid-cols-[240px_1fr]">
-      <Card className="h-fit space-y-2">
+    <main className="mx-auto grid max-w-6xl gap-5 px-4 py-6 md:grid-cols-[250px_1fr]">
+      <aside className="order-2 h-fit min-w-0 rounded-2xl border p-3 md:order-1 md:sticky md:top-36" style={{ background: 'var(--card)', ...line }}>
         <button type="button" className={`${btnPrimary} w-full`} onClick={reset}>+ {t('pages.newChat')}</button>
-        {(sessions.data ?? []).map((s) => (
-          <div key={s.id} className={`flex items-center gap-1 rounded-lg px-3 py-2 text-sm ${s.id === sid ? 'bg-brand/10' : ''}`}>
-            <button type="button" className="min-w-0 flex-1 truncate text-left" onClick={() => open(s.id)}>{s.title}</button>
-            <button type="button" aria-label={t('assistant.delete', { title: s.title })} className="text-xs opacity-60" onClick={() => remove(s.id)}>✕</button>
-          </div>
-        ))}
-      </Card>
-      <Card className="flex min-h-[520px] flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="rounded-lg border px-2 py-1" style={{ borderColor: 'var(--border)' }}>{region.flag} {region.code}</span>
-          <span className="rounded-lg border px-2 py-1" style={{ borderColor: 'var(--border)' }}>{language.native}</span>
+        <p className="mb-1 mt-4 px-2 text-xs font-semibold" style={{ color: 'var(--muted)' }}>{t('assistant.chats')}</p>
+        <div className="max-h-40 space-y-0.5 overflow-y-auto md:max-h-[50vh]">
+          {(sessions.data ?? []).length === 0 && <p className="px-2 py-2 text-xs" style={{ color: 'var(--muted)' }}>{t('assistant.noChats')}</p>}
+          {(sessions.data ?? []).map((s) => (
+            <div key={s.id} className={`group flex items-center gap-1 rounded-lg px-2 text-sm ${s.id === sid ? 'bg-brand/10 font-semibold' : 'hover:bg-brand/5'}`}>
+              <button type="button" className="min-h-10 min-w-0 flex-1 truncate text-left" onClick={() => open(s.id)}>{s.title}</button>
+              <button type="button" aria-label={t('assistant.delete', { title: s.title })} className="rounded p-1.5 opacity-50 hover:opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-70" onClick={() => remove(s.id)}><Trash2 size={14} aria-hidden /></button>
+            </div>
+          ))}
         </div>
+      </aside>
+      <section className="order-1 flex min-w-0 h-[calc(100dvh-13rem)] min-h-[560px] flex-col md:order-2 overflow-hidden rounded-2xl border shadow-sm" style={{ background: 'var(--card)', ...line }}>
+        <header className="relative flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-4 text-white" style={{ background: 'var(--forest-surface)' }}>
+          <HeroPattern />
+          <span className="relative flex size-10 items-center justify-center rounded-full bg-white/10"><Sprout size={22} color="#84cc16" aria-hidden /></span>
+          <div className="relative min-w-0 flex-1">
+            <h1 className="font-display text-lg font-extrabold leading-tight">{t('assistant.title')}</h1>
+            <p className="text-xs text-white/70">{t('assistant.subtitle')}</p>
+          </div>
+          <ul className="relative flex flex-wrap gap-1.5">
+            {scope.map(([Icon, label]) => <li key={label} className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-xs"><Icon size={12} aria-hidden />{label}</li>)}
+            <li className="inline-flex items-center rounded-full border border-white/20 px-2.5 py-1 text-xs">{region.flag} {region.code} · {language.native}</li>
+          </ul>
+        </header>
         {body}
-      </Card>
+      </section>
     </main>
   )
 }

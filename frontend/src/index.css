@@ -24,6 +24,7 @@
   --warn: #b45309;
   --up: #0e7490;
   --down: #c2410c;
+  --forest-surface: #153d2b;   /* assistant header, avatar and your own messages */
 }
 
 :root[data-theme="dark"] {
@@ -36,6 +37,7 @@
   --warn: #fbbf24;
   --up: #67e8f9;
   --down: #fdba74;
+  --forest-surface: #1f6b3f;   /* brighter than the card so it still reads in dark mode */
 }
 
 body {
@@ -58,3 +60,9 @@ body {
 .ticker-track { animation: ticker 40s linear infinite; }
 .ticker-viewport:hover .ticker-track,
 .ticker-viewport:focus-within .ticker-track { animation-play-state: paused; }
+
+/* Assistant "working" dots. */
+@keyframes dot-bounce { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+.dot { display: inline-block; width: 6px; height: 6px; border-radius: 9999px; background: currentColor; animation: dot-bounce 1.2s infinite; }
+.dot:nth-child(2) { animation-delay: .15s; }
+.dot:nth-child(3) { animation-delay: .3s; }
