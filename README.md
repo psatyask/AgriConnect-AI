@@ -213,7 +213,9 @@ Built with LangGraph and `ChatOpenAI`; the agents and their wiring live in one f
 - Needs sign-in. Chats are private per user, history is kept, daily message limit `ASSISTANT_DAILY_LIMIT` (default 60).
 - Needs `OPENAI_API_KEY` in `.env`. Models: `ASSISTANT_MODEL` (composer, default `gpt-6.2-sol`) and `ASSISTANT_FAST_MODEL` (supervisor and agents, default `gpt-5.4-mini`). Without a key the page says the assistant is not switched on; nothing is faked.
 - Tests use scripted fake chat models, so they run offline and cost nothing.
-- Next (see `docs/DEVELOPMENT_PLAN.md`): evaluation set and tracing, then document knowledge and web research agents.
+- **Evaluation:** `cd backend && python -m evals.run` sends 60 questions (prices, markets, history, forecasts, weather, vague questions, off-topic and rule-breaking requests, three other languages) through the real assistant and scores each by code: right tool used, refusals touched no tool, vague questions were asked back, unknown products got no invented price, every figure grounded. It prints pass rate by kind, tool-selection accuracy, groundedness, median and p95 latency and average tokens, and saves the run to `backend/evals/results/` so two runs can be compared after a prompt change. It costs real model calls; use `--limit 10` for a quick check.
+- **Tracing (optional):** set `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` in `.env` and every step of every turn (supervisor, each tool call, composer, tokens, time) is recorded in Langfuse. Without keys nothing changes.
+- Next (see `docs/DEVELOPMENT_PLAN.md`): run the evaluation on real data and fix what it shows, then the document knowledge agent.
 
 ## Data sources and commands
 

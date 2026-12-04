@@ -252,3 +252,32 @@ def test_research_agent_cannot_read_prices_and_price_agent_cannot_search(client,
     m = use_llm([GATE_PRICE, call("web_search", query="x"), "no"], ["Nothing."])
     events(chat(client))
     assert "tool not available to this agent" in m.fast.seen[2]
+
+
+# ---- tracing is optional and can never break answering ----
+def test_tracing_is_off_without_keys_and_never_raises(monkeypatch):
+    import agents_backend
+    from app.config import settings
+    monkeypatch.setattr(settings, "langfuse_public_key", "")
+    assert agents_backend.tracing_callbacks() == []
+    monkeypatch.setattr(settings, "langfuse_public_key", "pk")
+    monkeypatch.setattr(settings, "langfuse_secret_key", "sk")
+    monkeypatch.setitem(__import__("sys").modules, "langfuse.langchain", None)  # simulate a broken or missing install
+    assert agents_backend.tracing_callbacks() == []
+
+
+def test_tracing_handler_is_passed_to_the_graph_when_keys_exist(client, use_llm, prices, monkeypatch):
+    import agents_backend
+    from langchain_core.callbacks import BaseCallbackHandler
+
+    class Seen(BaseCallbackHandler):
+        calls = 0
+
+        def on_chain_start(self, *a, **k):
+            Seen.calls += 1
+
+    monkeypatch.setattr(agents_backend, "tracing_callbacks", lambda: [Seen()])
+    login(client)
+    use_llm(['{"on_topic": false, "agents": [], "reply": "No."}'], [])
+    events(chat(client))
+    assert Seen.calls > 0

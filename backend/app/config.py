@@ -26,6 +26,10 @@ class Settings(BaseSettings):
 
     # Assistant (phase 1). Without a key the chat endpoints answer 503 "not configured".
     tavily_api_key: str = ""  # web search through MCP (mcp_client.py); optional
+    # Optional tracing (https://langfuse.com). With both keys set, every assistant turn is recorded step by step.
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+    langfuse_host: str = "https://cloud.langfuse.com"
     openai_api_key: str = ""
     assistant_model: str = "gpt-6.2-sol"        # composer: writes the answer
     assistant_fast_model: str = "gpt-5.4-mini"  # gatekeeper and tool agents: cheap, good at picking tools

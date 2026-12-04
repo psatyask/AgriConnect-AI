@@ -16,6 +16,7 @@ verifier     plain code. Every price-like figure in the answer must appear in a 
 The tools themselves are in app/assistant/tools.py and only read the database. Nothing here invents data.
 """
 import json
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, TypedDict
@@ -71,6 +72,24 @@ def get_models() -> Models | None:
         fast=ChatOpenAI(model=settings.assistant_fast_model, api_key=key, timeout=45, max_retries=2),
         main=ChatOpenAI(model=settings.assistant_model, api_key=key, timeout=60, max_retries=2),
     )
+
+
+# ---------------------------------------------------------------- tracing (optional)
+def tracing_callbacks() -> list:
+    """Langfuse records every step (supervisor, each tool call, composer, tokens, time) when its keys are set.
+    No keys, or Langfuse not installed: returns [] and the assistant runs exactly the same."""
+    if not (settings.langfuse_public_key.strip() and settings.langfuse_secret_key.strip()):
+        return []
+    try:
+        import os
+        os.environ.setdefault("LANGFUSE_PUBLIC_KEY", settings.langfuse_public_key.strip())
+        os.environ.setdefault("LANGFUSE_SECRET_KEY", settings.langfuse_secret_key.strip())
+        os.environ.setdefault("LANGFUSE_HOST", settings.langfuse_host)
+        from langfuse.langchain import CallbackHandler
+        return [CallbackHandler()]
+    except Exception as exc:  # tracing must never break answering
+        logging.getLogger("assistant").warning("Tracing is off: %s", exc)
+        return []
 
 
 # ---------------------------------------------------------------- state
@@ -312,7 +331,7 @@ def run_turn(db: Session, models: Models, country: str, language: str, history: 
     """Answer one user message."""
     start: dict[str, Any] = {"question": question, "history": history, "country": country, "language": language,
                              "evidence": [], "research": [], "tools_used": [], "sources": [], "notes": [], "tokens": [], "rewrites": 0, "unverified": []}
-    final = build_graph(db, models, emit).invoke(start, {"recursion_limit": 30})
+    final = build_graph(db, models, emit).invoke(start, {"recursion_limit": 30, "callbacks": tracing_callbacks()})
     tokens = final.get("tokens", [])
     return Turn(answer=final.get("answer", "").strip(),
                 tools_used=final.get("tools_used", []),
