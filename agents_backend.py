@@ -82,12 +82,12 @@ def tracing_callbacks() -> list:
     if not (settings.langfuse_public_key.strip() and settings.langfuse_secret_key.strip()):
         return []
     try:
-        import os
-        os.environ.setdefault("LANGFUSE_PUBLIC_KEY", settings.langfuse_public_key.strip())
-        os.environ.setdefault("LANGFUSE_SECRET_KEY", settings.langfuse_secret_key.strip())
-        os.environ.setdefault("LANGFUSE_HOST", settings.langfuse_host)
+        from langfuse import Langfuse
         from langfuse.langchain import CallbackHandler
-        return [CallbackHandler()]
+        pk, host = settings.langfuse_public_key.strip(), settings.langfuse_host.strip()
+        # Built from our own settings (.env), not from whatever LANGFUSE_* variables the shell happens to have.
+        Langfuse(public_key=pk, secret_key=settings.langfuse_secret_key.strip(), host=host)
+        return [CallbackHandler(public_key=pk)]
     except Exception as exc:  # tracing must never break answering
         logging.getLogger("assistant").warning("Tracing is off: %s", exc)
         return []
