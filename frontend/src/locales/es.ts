@@ -363,7 +363,7 @@ const es: Messages = {
     sources: 'Fuente',
     limits: 'Las respuestas salen solo de precios reportados. No son consejo ni un precio de venta garantizado.',
     delete: 'Eliminar chat {{title}}',
-    tool: {list_markets: 'Listando mercados', get_prices: 'Leyendo precios', compare_markets: 'Comparando mercados', price_history: 'Leyendo historial de precios', get_forecast: 'Revisando pronóstico', get_signal: 'Revisando tendencia de dirección', list_signals: 'Listando tendencias de dirección', web_search: 'Buscando en la web', weather_current: 'Revisando el clima', weather_forecast: 'Revisando el pronóstico del clima'},
+    tool: {list_markets: 'Listando mercados', get_prices: 'Leyendo precios', compare_markets: 'Comparando mercados', price_history: 'Leyendo historial de precios', get_forecast: 'Revisando pronóstico', get_signal: 'Revisando tendencia de dirección', list_signals: 'Listando tendencias de dirección', web_search: 'Buscando en la web', weather_current: 'Revisando el clima', search_knowledge: 'Buscando en las guías', weather_forecast: 'Revisando el pronóstico del clima'},
   },
   units: {
     kg: 'kg',

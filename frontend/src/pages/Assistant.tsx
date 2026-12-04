@@ -9,7 +9,7 @@ import { getDemo } from '../data/demo'
 import { assistantStatus, deleteSession, listSessions, loadSession, streamChat, type ChatMessage } from '../api/assistant'
 import { Card, DemoBadge, EmptyRegion, btnPrimary } from '../components/ui'
 
-const TOOL_KEYS = ['list_markets', 'get_prices', 'compare_markets', 'price_history', 'get_forecast', 'get_signal', 'list_signals', 'web_search', 'weather_current', 'weather_forecast']
+const TOOL_KEYS = ['list_markets', 'get_prices', 'compare_markets', 'price_history', 'get_forecast', 'get_signal', 'list_signals', 'web_search', 'weather_current', 'weather_forecast', 'search_knowledge']
 
 export function Assistant() {
   const { t } = useTranslation()

@@ -17,3 +17,4 @@ langchain-core>=1.0
 langchain-mcp-adapters>=0.1
 mcp>=1.0
 langfuse>=3.0  # optional tracing; only used when LANGFUSE keys are set
+pypdf>=5.0

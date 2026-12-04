@@ -228,3 +228,4 @@ frontend/dist/
 *.tsbuildinfo
 .env
 backend/ams_*.json
+knowledge_pdfs/*.pdf

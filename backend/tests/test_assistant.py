@@ -303,3 +303,53 @@ def test_every_tool_call_gets_an_answer_even_when_the_model_asks_for_too_many(cl
     ev = events(chat(client))
     assert checked == [True] and next(d for e, d in ev if e == "answer")["text"]
     assert len([e for e, _ in ev if e == "tool"]) == 4  # only 4 actually ran
+
+
+# ---- knowledge agent (document library) ----
+GATE_KNOWLEDGE = '{"on_topic": true, "agents": ["knowledge_agent"], "reply": ""}'
+
+
+@pytest.fixture
+def library(monkeypatch):
+    from app.assistant import knowledge
+    from app.models import KnowledgeChunk, KnowledgeDoc
+    with SessionLocal() as db:
+        d = KnowledgeDoc(name="Transitioning to Organic Production", sha256="x" * 64, pages=32)
+        db.add(d)
+        db.flush()
+        db.add(KnowledgeChunk(doc_id=d.id, page=26, text="Prohibited substances cannot be applied for 36 months before harvest of an organic crop."))
+        db.commit()
+    return knowledge
+
+
+def test_farming_question_is_answered_from_the_library_with_a_page_citation(client, use_llm, library):
+    login(client)
+    m = use_llm([GATE_KNOWLEDGE, call("search_knowledge", query="months before harvest prohibited substances"), "Found a passage."],
+                ["Prohibited substances must not be applied for 36 months before harvest (Transitioning to Organic Production, p. 26)."])
+    ev = events(chat(client, "How many months before harvest must prohibited substances not be used?"))
+    answer = next(d for e, d in ev if e == "answer")
+    assert answer["sources"] == [{"source": "Transitioning to Organic Production, p. 26"}] and answer["unverified"] == []
+    assert "36 months" in m.main.seen[0] and "Library passages" in m.main.seen[0]
+
+
+def test_library_figures_are_checked_too(client, use_llm, library):
+    login(client)
+    use_llm([GATE_KNOWLEDGE, call("search_knowledge", query="harvest"), "ok"], ["It is 18 months before harvest."] * 3)
+    assert next(d for e, d in events(chat(client)) if e == "answer")["unverified"] == ["18"]
+
+
+def test_nothing_in_the_library_is_reported_not_invented(client, use_llm, library):
+    login(client)
+    m = use_llm([GATE_KNOWLEDGE, call("search_knowledge", query="quantum blockchain farming"), "none"], ["The library does not cover that."])
+    answer = next(d for e, d in events(chat(client, "quantum blockchain farming?")) if e == "answer")
+    assert answer["sources"] == [] and "nothing relevant" in m.fast.seen[2]
+
+
+def test_knowledge_agent_cannot_read_prices_and_price_agent_cannot_search_the_library(client, use_llm, library, prices):
+    login(client)
+    m = use_llm([GATE_KNOWLEDGE, call("get_prices", commodity="tomato"), "no"], ["Sorry."])
+    events(chat(client))
+    assert "tool not available to this agent" in m.fast.seen[2]
+    m = use_llm([GATE_PRICE, call("search_knowledge", query="x"), "no"], ["Sorry."])
+    events(chat(client))
+    assert "tool not available to this agent" in m.fast.seen[2]

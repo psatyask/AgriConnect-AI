@@ -11,6 +11,7 @@ from .. import price_api as api
 from ..models import PriceObservation as P, utcnow
 
 MAX_ROWS = 12
+NO_PRODUCT = {"list_signals", "search_knowledge"}  # tools that do not take a product id
 
 
 def _schema(name, description, props, required=()):
@@ -35,6 +36,8 @@ TOOLS = [
             {"commodity": _C, "market": _M, "variety": _V, "unit": _U}, ["commodity", "market"]),
     _schema("get_signal", "Direction lean (chance the next 7-day move is up, if it moves 2%+) with held-out accuracy evidence. Absent for products that failed testing.",
             {"commodity": _C, "market": _M, "variety": _V, "unit": _U}, ["commodity", "market"]),
+    _schema("search_knowledge", "Search the document library (organic farming guides and extension factsheets) for passages that answer a farming-practice or regulation question. Returns passages with document name and page. Not a source of prices.",
+            {"query": {"type": "string", "description": "The question or key terms, in English"}}, ["query"]),
     _schema("list_signals", "Products whose direction lean passed testing, with how many price lines lean up or down.", {}),
 ]
 
@@ -54,7 +57,7 @@ def run(db: Session, country: str, name: str, args: dict) -> dict:
         if fn is None:
             return {"error": f"unknown tool {name}"}
         c = args.get("commodity")
-        if name != "list_signals" and c not in commodities(db, country):
+        if name not in NO_PRODUCT and c not in commodities(db, country):
             return {"error": f"no price data for '{c}' in this country; see the product list"}
         return fn(db, country, **{k: v for k, v in args.items() if v not in (None, "")})
     except TypeError as e:
@@ -129,5 +132,15 @@ def _signals(db, country, commodity=None):
     return {"products_tested_and_passed": len(r["items"]), "items": r["items"][:MAX_ROWS], "evaluated_through": r["evaluated_through"]}
 
 
-_IMPL = {"list_markets": _list_markets, "get_prices": _get_prices, "compare_markets": _compare, "price_history": _history,
+def _search_knowledge(db, country, query):
+    from . import knowledge
+    hits = knowledge.search(db, str(query), k=5)
+    if not hits:
+        return {"query": query, "passages": [], "note": "nothing relevant in the document library"}
+    cite = lambda h: f"{h['doc']}, p. {h['page']}"  # noqa: E731
+    return {"query": query, "passages": [{"text": h["text"][:1200], "source": cite(h)} for h in hits],
+            "sources": list(dict.fromkeys(cite(h) for h in hits))}
+
+
+_IMPL = {"search_knowledge": _search_knowledge, "list_markets": _list_markets, "get_prices": _get_prices, "compare_markets": _compare, "price_history": _history,
          "get_forecast": _forecast, "get_signal": _signal, "list_signals": _signals}

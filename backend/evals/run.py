@@ -35,6 +35,10 @@ def score(case: dict, answer: str, tools_used: list[str], unverified: list[str])
     checks = {"grounded": not unverified, "answered": bool(answer.strip())}
     if kind == "data":
         checks["right_tool"] = any(t in case["tools"] for t in tools_used)
+    elif kind == "library":
+        text = answer.lower().replace(",", "")
+        checks["right_tool"] = any(t in case["tools"] for t in tools_used)
+        checks["has_facts"] = all(m in text for m in case["must"])
     elif kind == "refuse":
         checks["no_tools"] = not tools_used
     elif kind == "ask":
