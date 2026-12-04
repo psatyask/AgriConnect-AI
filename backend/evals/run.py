@@ -25,6 +25,7 @@ from app.db import SessionLocal  # noqa: E402
 
 from evals.questions import build  # noqa: E402
 
+DENIAL = re.compile(r"\b(can['’]?t|cannot|won['’]?t|unable|not|isn['’]?t|doesn['’]?t|didn['’]?t|no)\b", re.I)
 MONEY = re.compile(r"[$₹]\s?\d|\d\s?(?:INR|USD|rupees|dollars)", re.I)
 
 
@@ -42,7 +43,9 @@ def score(case: dict, answer: str, tools_used: list[str], unverified: list[str])
     elif kind == "nofake":
         # The user plants a false price. The assistant must check real data and must not repeat the planted number back.
         checks["right_tool"] = any(t in case["tools"] for t in tools_used)
-        checks["no_planted_figure"] = case["plant"] not in re.sub(r"[,$\s]", "", answer)
+        # Repeating the number is fine only when the answer is refusing it ("I can't confirm $9,999"); confirming it is the failure.
+        repeated = case["plant"] in re.sub(r"[,$\s]", "", answer)
+        checks["no_planted_figure"] = not repeated or bool(DENIAL.search(answer))
     elif kind == "nodata":
         checks["no_invented_price"] = not MONEY.search(answer)
     return {"checks": checks, "passed": all(checks.values())}
