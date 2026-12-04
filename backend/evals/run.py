@@ -65,6 +65,7 @@ def summarize(results: list[dict]) -> dict:
 
 
 def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8")  # Windows consoles otherwise garble dashes and Hindi/Telugu
     ap = argparse.ArgumentParser()
     ap.add_argument("--country", default="US")
     ap.add_argument("--limit", type=int, default=0)
@@ -77,11 +78,13 @@ def main() -> None:
         sys.exit("OPENAI_API_KEY is not set in .env, so there is nothing to evaluate.")
 
     with SessionLocal() as db:
-        products = tools.commodities(db, args.country)
-        market_of = {}
-        for p in (products[0], products[len(products) // 2], products[-1]):
+        # Questions need products with several real markets (a state average like NASS wheat cannot be compared or forecast).
+        market_of, products = {}, []
+        for p in tools.commodities(db, args.country):
             ms = tools.run(db, args.country, "list_markets", {"commodity": p}).get("markets", [])
-            market_of[p] = ms[0]["market"] if ms else ""
+            if len(ms) >= 3:
+                products.append(p)
+                market_of[p] = ms[0]["market"]
         cases = [c for c in build(products, market_of) if not args.kind or c["kind"] == args.kind]
         cases = cases[: args.limit] if args.limit else cases
 

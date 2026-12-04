@@ -67,8 +67,8 @@ def test_runner_end_to_end_with_a_scripted_model(monkeypatch, capsys):
     from tests.test_assistant import FakeChat
 
     with SessionLocal() as db:
-        for c in ("asparagus", "tomato", "lettuce"):
-            db.add(PriceObservation(country="US", source="usda_ams", state="CA", district="D", market="Salinas", commodity_raw=c, commodity=c,
+        for c, m in [(c, m) for c in ("asparagus", "tomato", "lettuce") for m in ("Salinas", "Chicago", "Atlanta")]:  # 3 markets each
+            db.add(PriceObservation(country="US", source="usda_ams", state="CA", district="D", market=m, commodity_raw=c, commodity=c,
                                     variety="", grade="", obs_date=utcnow().date() - timedelta(days=1), min_price=1, max_price=2, modal_price=1.5,
                                     unit="lb", currency="USD"))
         db.commit()

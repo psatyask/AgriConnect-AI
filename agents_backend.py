@@ -30,6 +30,7 @@ from app.assistant import grounding, tools
 from app.config import settings
 
 MAX_TOOL_ROUNDS = 4   # how many times one agent may call tools before it must stop
+MAX_CALLS_PER_ROUND = 4  # tool calls actually run per model turn
 MAX_REWRITES = 2      # how many times the composer may be sent back to fix unverified figures
 LANGUAGES = {"en": "English", "hi": "Hindi", "te": "Telugu", "es": "Spanish"}
 COUNTRIES = {"IN": "India", "US": "United States"}
@@ -253,7 +254,11 @@ def build_graph(db: Session, models: Models, emit: Emit = lambda *_: None):
                     notes.append(f"{name}: {_text(ai).strip()}")
                     break
                 msgs.append(ai)
-                for call in ai.tool_calls[:4]:              # a runaway plan cannot fan out
+                for n, call in enumerate(ai.tool_calls):
+                    if n >= MAX_CALLS_PER_ROUND:            # a runaway plan cannot fan out...
+                        # ...but OpenAI requires an answer for EVERY tool call it made, so the extras get a short "no".
+                        msgs.append(ToolMessage(content='{"error": "too many tool calls at once; ask for fewer"}', tool_call_id=call["id"]))
+                        continue
                     emit("tool", {"name": call["name"], "input": call["args"]})
                     if call["name"] in allowed:
                         result = run_tool(state["country"], call["name"], call["args"] or {})

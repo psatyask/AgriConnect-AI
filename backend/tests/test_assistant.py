@@ -281,3 +281,25 @@ def test_tracing_handler_is_passed_to_the_graph_when_keys_exist(client, use_llm,
     use_llm(['{"on_topic": false, "agents": [], "reply": "No."}'], [])
     events(chat(client))
     assert Seen.calls > 0
+
+
+def test_every_tool_call_gets_an_answer_even_when_the_model_asks_for_too_many(client, use_llm, prices):
+    """OpenAI rejects the next request if any tool call is left unanswered (this crashed a real eval run)."""
+    from langchain_core.messages import ToolMessage
+    login(client)
+    many = AIMessage("", tool_calls=[{"id": f"c{i}", "name": "get_prices", "args": {"commodity": "tomato"}} for i in range(7)])
+    m = use_llm([GATE_PRICE, many, "done"], ["Guntur reported 2,200 per quintal."])
+    checked = []
+    original = m.fast._generate
+
+    def spy(messages, *a, **k):
+        asked = [c["id"] for x in messages if isinstance(x, AIMessage) for c in x.tool_calls]
+        answered = [x.tool_call_id for x in messages if isinstance(x, ToolMessage)]
+        if asked:
+            checked.append(sorted(asked) == sorted(answered))
+        return original(messages, *a, **k)
+
+    object.__setattr__(m.fast, "_generate", spy)
+    ev = events(chat(client))
+    assert checked == [True] and next(d for e, d in ev if e == "answer")["text"]
+    assert len([e for e, _ in ev if e == "tool"]) == 4  # only 4 actually ran
