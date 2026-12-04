@@ -133,7 +133,10 @@ def _signals(db, country, commodity=None):
 
 
 def _search_knowledge(db, country, query):
-    from . import knowledge
+    from . import cards, knowledge
+    card = cards.find(db, str(query))   # a reviewed card answers first: far fewer tokens than five passages
+    if card:
+        return {"query": query, "reviewed_answer": card, "sources": [card["source"]]}
     hits = knowledge.search(db, str(query), k=5)
     if not hits:
         return {"query": query, "passages": [], "note": "nothing relevant in the document library"}

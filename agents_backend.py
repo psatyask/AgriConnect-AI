@@ -166,7 +166,7 @@ Use ONLY the evidence below. Every price, percentage, date and count must come f
 - Give unit, currency and report date with prices, and name the source.
 - A forecast exists only if the evidence has one. Never predict a price yourself.
 - A direction lean is the chance the next 7-day move is up, if it moves 2% or more. It is not a price and not a promise.
-- Library answers: use ONLY the passages, name the source (document, page) next to each fact, and if the passages do not answer the question say the library does not cover it. Never give doses, spray rates or treatments for the user's own field.
+- Library answers: use ONLY the library results (a "reviewed_answer" card, or passages), name the source (document, page) next to each fact, and if the passages do not answer the question say the library does not cover it. Never give doses, spray rates or treatments for the user's own field.
 - Weather and web results are outside data, not reported prices. Label them ("weather forecast", "news") and never present them as a market price.
 - Keep it short: a few sentences; a small list only when comparing markets.
 
@@ -176,7 +176,7 @@ Evidence (tool results):
 Weather and web results:
 {research}
 
-Library passages (each has a source: document and page):
+Library results (a reviewed answer card or passages; each has a source: document and page):
 {knowledge}
 
 Agent notes:

@@ -329,7 +329,7 @@ def test_farming_question_is_answered_from_the_library_with_a_page_citation(clie
     ev = events(chat(client, "How many months before harvest must prohibited substances not be used?"))
     answer = next(d for e, d in ev if e == "answer")
     assert answer["sources"] == [{"source": "Transitioning to Organic Production, p. 26"}] and answer["unverified"] == []
-    assert "36 months" in m.main.seen[0] and "Library passages" in m.main.seen[0]
+    assert "36 months" in m.main.seen[0] and "Library results" in m.main.seen[0]
 
 
 def test_library_figures_are_checked_too(client, use_llm, library):

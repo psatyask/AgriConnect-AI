@@ -219,3 +219,20 @@ class KnowledgeChunk(Base):
     page: Mapped[int] = mapped_column(Integer)
     text: Mapped[str] = mapped_column(Text)
     embedding: Mapped[list | None] = mapped_column(JSON, nullable=True)  # filled when an embedding key is available
+
+
+class KnowledgeCard(Base):
+    """A short, human-reviewed answer taken from one passage. Served before the passage search (cheaper and steadier).
+    Only status "approved" cards are ever shown to the assistant; "draft" cards wait for review."""
+
+    __tablename__ = "knowledge_cards"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    chunk_id: Mapped[int | None] = mapped_column(ForeignKey("knowledge_chunks.id", ondelete="SET NULL"), nullable=True, index=True)
+    doc_id: Mapped[int] = mapped_column(ForeignKey("knowledge_docs.id", ondelete="CASCADE"), index=True)
+    page: Mapped[int] = mapped_column(Integer)
+    question: Mapped[str] = mapped_column(Text)
+    answer: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(10), default="draft", index=True)  # draft | approved | rejected
+    embedding: Mapped[list | None] = mapped_column(JSON, nullable=True)  # of the question; filled on approval when a key exists
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
