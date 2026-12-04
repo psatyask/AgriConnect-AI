@@ -142,3 +142,11 @@ def test_remove_takes_a_card_out_of_service(lib, monkeypatch):
     cards.main()
     with SessionLocal() as db:
         assert db.query(KnowledgeCard).one().status == "rejected" and cards.find(db, "how many months free of prohibited substances before harvest") is None
+
+
+def test_tool_tries_the_users_question_for_a_card_even_when_the_model_query_misses(lib):
+    add_card(*lib)
+    with SessionLocal() as db:
+        out = run(db, "US", "search_knowledge", {"query": "residue interval",
+                                                 "question": "How many months must land be free of prohibited substances before harvest?"})
+        assert out["reviewed_answer"]["answer"] == "36 months."

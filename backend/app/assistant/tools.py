@@ -132,12 +132,16 @@ def _signals(db, country, commodity=None):
     return {"products_tested_and_passed": len(r["items"]), "items": r["items"][:MAX_ROWS], "evaluated_through": r["evaluated_through"]}
 
 
-def _search_knowledge(db, country, query):
+def _search_knowledge(db, country, query, question=None):
+    """question is the user's own words (added by the agent runner). The model's query is a paraphrase that changes from run to run,
+    so cards are tried with both, and passages are searched with both sets of words."""
     from . import cards, knowledge
-    card = cards.find(db, str(query))   # a reviewed card answers first: far fewer tokens than five passages
-    if card:
-        return {"query": query, "reviewed_answer": card, "sources": [card["source"]]}
-    hits = knowledge.search(db, str(query), k=5)
+    asked = [str(x) for x in dict.fromkeys([question, query]) if x]
+    for text in asked:
+        card = cards.find(db, text)   # a reviewed card answers first: far fewer tokens than five passages
+        if card:
+            return {"query": query, "reviewed_answer": card, "sources": [card["source"]]}
+    hits = knowledge.search(db, " ".join(asked), k=5)
     if not hits:
         return {"query": query, "passages": [], "note": "nothing relevant in the document library"}
     cite = lambda h: f"{h['doc']}, p. {h['page']}"  # noqa: E731

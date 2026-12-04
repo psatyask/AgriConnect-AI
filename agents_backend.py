@@ -279,7 +279,10 @@ def build_graph(db: Session, models: Models, emit: Emit = lambda *_: None):
                         continue
                     emit("tool", {"name": call["name"], "input": call["args"]})
                     if call["name"] in allowed:
-                        result = run_tool(state["country"], call["name"], call["args"] or {})
+                        args = call["args"] or {}
+                        if call["name"] == "search_knowledge":   # the model's search words vary run to run; the user's own words do not
+                            args = {**args, "question": state["question"]}
+                        result = run_tool(state["country"], call["name"], args)
                     else:
                         result = {"error": "tool not available to this agent"}
                     used.append({"name": call["name"], "input": call["args"]})

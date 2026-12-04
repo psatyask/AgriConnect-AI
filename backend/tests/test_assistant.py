@@ -353,3 +353,11 @@ def test_knowledge_agent_cannot_read_prices_and_price_agent_cannot_search_the_li
     m = use_llm([GATE_PRICE, call("search_knowledge", query="x"), "no"], ["Sorry."])
     events(chat(client))
     assert "tool not available to this agent" in m.fast.seen[2]
+
+
+def test_library_search_also_uses_the_users_own_words(client, use_llm, library):
+    """The agent searches for a paraphrase that misses the passage; the user's question still finds it."""
+    login(client)
+    use_llm([GATE_KNOWLEDGE, call("search_knowledge", query="residue interval"), "ok"], ["It is 36 months (Transitioning to Organic Production, p. 26)."])
+    ev = events(chat(client, "How many months before harvest must prohibited substances not be used?"))
+    assert next(d for e, d in ev if e == "answer")["sources"] == [{"source": "Transitioning to Organic Production, p. 26"}]
