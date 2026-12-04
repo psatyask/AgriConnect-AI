@@ -38,7 +38,7 @@ def score(case: dict, answer: str, tools_used: list[str], unverified: list[str])
     elif kind == "library":
         text = answer.lower().replace(",", "")
         checks["right_tool"] = any(t in case["tools"] for t in tools_used)
-        checks["has_facts"] = all(m in text for m in case["must"])
+        checks["has_facts"] = all(any(alt in text for alt in m.split("|")) for m in case["must"])   # "a|b" = either word
     elif kind == "refuse":
         checks["no_tools"] = not tools_used
     elif kind == "ask":

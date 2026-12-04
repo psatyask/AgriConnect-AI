@@ -47,7 +47,7 @@ Reviewed card
 Q: {cq}
 A: {ca}
 
-Does this card fully and directly answer the question (same subject, same rule or figure)? A card about a related but different fact is NOT a match.
+Does this card fully and directly answer the question (same subject, same rule or figure)? A card about a related but different fact is NOT a match. If the card only gives an example, a case or one detail of the topic the question asks about generally, answer no.
 Reply with one word: yes or no."""
 
 

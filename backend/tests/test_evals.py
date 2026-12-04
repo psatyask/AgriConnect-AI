@@ -94,3 +94,9 @@ def test_library_answer_needs_the_tool_and_the_facts():
     assert score(c, "It takes 36 months (Guide, p. 26).", ["search_knowledge"], [])["passed"]
     assert not score(c, "About three years.", ["search_knowledge"], [])["passed"]      # right tool, missing fact
     assert not score(c, "It takes 36 months.", [], [])["passed"]                       # fact without looking it up
+
+
+def test_library_must_accepts_alternatives_and_rejects_a_not_covered_answer():
+    c = {"kind": "library", "tools": ["search_knowledge"], "must": ["cover crop", "nitrogen|erosion"]}
+    assert score(c, "Cover crops reduce erosion.", ["search_knowledge"], [])["passed"]
+    assert not score(c, "The library doesn't explain the general purposes of cover crops.", ["search_knowledge"], [])["passed"]

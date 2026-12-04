@@ -18,6 +18,8 @@ WEB = ["web_search"]
 LIBRARY = ["search_knowledge"]
 
 # Facts that must appear in a correct library answer (checked in code, lowercase, commas removed).
+# "a|b" inside an item means either word will do. Questions asking for reasons need real content words, so an answer
+# that says "the library does not cover it" cannot pass.
 MUST = {
     "lib-1": ["36 months"],
     "lib-2": ["24"],
@@ -25,8 +27,8 @@ MUST = {
     "lib-4": ["50%", "500"],
     "lib-5": ["95"],
     "lib-6": ["second day"],
-    "lib-7": ["rotation"],
-    "lib-8": ["cover crop"],
+    "lib-7": ["rotation", "pest|disease|nutrient|nitrogen|fertility|weed"],
+    "lib-8": ["cover crop", "nitrogen|erosion|weed|organic matter|soil"],
 }
 
 # (id, kind, question template, tools, language). Placeholders: {a} {b} {c} products, {ma} a market that reports {a}.
