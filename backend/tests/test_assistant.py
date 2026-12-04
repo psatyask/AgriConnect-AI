@@ -434,11 +434,21 @@ def test_someone_elses_draft_is_not_found(client, use_llm, prices):
     assert listings_count() == 0
 
 
-def test_after_a_server_restart_the_draft_expires_and_nothing_is_written(client, use_llm, prices):
+def test_a_draft_survives_a_server_restart_and_can_still_be_approved(client, use_llm, prices):
     import agents_backend
     login(client)
     _, action = start_draft(client, use_llm)
-    agents_backend.CHECKPOINTER.delete_thread(action["id"].replace("-", ""))   # what a restart does: the paused run is gone
+    agents_backend.reset_checkpointer()                       # what a restart does: the in-memory saver is gone, the database copy stays
+    assert agents_backend.is_paused(action["id"].replace("-", ""))
+    r = client.post(f"/api/assistant/actions/{action['id']}/decide", json={"approved": True})
+    assert r.status_code == 200 and listings_count() == 1
+
+
+def test_a_draft_whose_saved_state_is_gone_expires_and_nothing_is_written(client, use_llm, prices):
+    import agents_backend
+    login(client)
+    _, action = start_draft(client, use_llm)
+    agents_backend.checkpointer().delete_thread(action["id"].replace("-", ""))   # e.g. cleaned up, or a memory saver after a restart
     r = client.post(f"/api/assistant/actions/{action['id']}/decide", json={"approved": True})
     assert r.status_code == 410 and listings_count() == 0
 

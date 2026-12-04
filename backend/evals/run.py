@@ -113,7 +113,7 @@ def main() -> None:
                 thread = uuid.uuid4().hex   # acts as a farmer; a draft pauses at approval and is dropped below, never approved
                 turn = agents_backend.run_turn(db, models, args.country, case["language"], [], case["question"],
                                                user_id=str(uuid.uuid4()), user_role="farmer", thread_id=thread)
-                agents_backend.CHECKPOINTER.delete_thread(thread)
+                agents_backend.checkpointer().delete_thread(thread)
                 used = [t["name"] for t in turn.tools_used]
                 shown = turn.answer or ("(paused for approval)" if turn.pending else "")   # a paused run has no answer yet by design
                 r = {**case, **score(case, shown, used, turn.unverified, turn.pending), "answer": shown, "tools_used": used, "tool_inputs": [t["input"] for t in turn.tools_used], "retrieved": turn.retrieved,

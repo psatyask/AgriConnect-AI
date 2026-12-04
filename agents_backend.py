@@ -16,8 +16,10 @@ verifier     plain code. Every price-like figure in the answer must appear in a 
 
 The tools themselves are in app/assistant/tools.py and only read the database. Nothing here invents data.
 """
+import atexit
 import json
 import logging
+import os
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -46,9 +48,40 @@ RESEARCH_TOOLS = {"web_search", "weather_current", "weather_forecast"}
 KNOWLEDGE_TOOLS = {"search_knowledge"}
 LISTING_TOOLS = {"draft_listing"}  # drafts only: the write happens after the user approves (see approval in build_graph)
 AGENT_ORDER = ["price_agent", "forecast_agent", "research_agent", "knowledge_agent", "listing_agent"]  # listing_agent last: it reads the price lookups
-# Paused runs (waiting for the user's Approve/Reject) live here, in memory, keyed by thread id. A server restart forgets them;
-# the API then marks the draft expired and nothing is written.
-CHECKPOINTER = MemorySaver()
+# Paused runs (waiting for the user's Approve/Reject) are saved in Postgres, keyed by thread id, so a server restart does not lose them.
+# CHECKPOINTER=memory in the environment switches to in-memory (a restart then forgets them and the API marks the draft expired).
+_checkpointer = None
+
+
+def checkpointer():
+    """The saver that stores graph state. Built on first use, then reused."""
+    global _checkpointer
+    if _checkpointer is None:
+        if os.environ.get("CHECKPOINTER", "postgres") == "memory" or not settings.database_url.startswith("postgresql"):
+            _checkpointer = MemorySaver()
+        else:
+            from langgraph.checkpoint.postgres import PostgresSaver
+            from psycopg.rows import dict_row
+            from psycopg_pool import ConnectionPool
+            url = settings.database_url.replace("postgresql+psycopg://", "postgresql://", 1)
+            # autocommit + dict rows are what PostgresSaver expects; prepare_threshold=None keeps it working behind
+            # Neon's pooled (pgbouncer) connection string
+            pool = ConnectionPool(url, min_size=1, max_size=4, open=True, kwargs={"autocommit": True, "prepare_threshold": None, "row_factory": dict_row})
+            _checkpointer = PostgresSaver(pool)
+            _checkpointer.setup()                      # creates its own tables the first time (safe to repeat)
+            atexit.register(reset_checkpointer)        # close the pool cleanly when the server stops
+    return _checkpointer
+
+
+def reset_checkpointer() -> None:
+    """Drop the cached saver, as a server restart would. The saved state stays in the database."""
+    global _checkpointer
+    pool = getattr(_checkpointer, "conn", None)
+    if hasattr(pool, "close"):
+        pool.close()
+    _checkpointer = None
+
+
 DEFAULT_AGENTS = ["price_agent", "forecast_agent"]  # used when the supervisor's plan is unreadable (no web calls by surprise)
 
 # What the research agent may call. Same format as app/assistant/tools.py.
@@ -412,7 +445,7 @@ def build_graph(db: Session, models: Models, emit: Emit = lambda *_: None):
     graph.add_edge("approval", "composer")
     graph.add_edge("composer", "verifier")
     graph.add_conditional_edges("verifier", lambda s: "composer" if s.get("feedback") else END, ["composer", END])
-    return graph.compile(checkpointer=CHECKPOINTER)
+    return graph.compile(checkpointer=checkpointer())
 
 
 # ---------------------------------------------------------------- entry points used by the API
@@ -451,18 +484,18 @@ def run_turn(db: Session, models: Models, country: str, language: str, history: 
     final = build_graph(db, models, emit).invoke(start, _config(thread_id))
     turn = _turn(final)
     if not turn.pending:
-        CHECKPOINTER.delete_thread(thread_id)                # finished: free the saved state
+        checkpointer().delete_thread(thread_id)              # finished: free the saved state
     return turn
 
 
 def is_paused(thread_id: str) -> bool:
-    """Does the server still hold this paused run? False after a restart."""
-    return CHECKPOINTER.get_tuple({"configurable": {"thread_id": thread_id}}) is not None
+    """Is this paused run still saved? False once it has finished, been deleted, or (with CHECKPOINTER=memory) the server restarted."""
+    return checkpointer().get_tuple({"configurable": {"thread_id": thread_id}}) is not None
 
 
 def resume_turn(db: Session, models: Models, thread_id: str, approved: bool, emit: Emit = lambda *_: None) -> tuple[Turn, dict]:
     """Continue a paused run with the user's decision. Returns the final turn and the action outcome ({"status", "listing_id"?})."""
     graph = build_graph(db, models, emit)
     final = graph.invoke(Command(resume={"approved": approved}), _config(thread_id))
-    CHECKPOINTER.delete_thread(thread_id)
+    checkpointer().delete_thread(thread_id)
     return _turn(final), final.get("action", {})
