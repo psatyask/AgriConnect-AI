@@ -1,0 +1,8 @@
+{
+  "note": "Floors a run must meet. Raise them when the assistant gets better (the last full run scored 97.3%); keep a little room because model answers vary. Kind floors apply only when a run has at least min_kind_questions of that kind.",
+  "pass_rate": 90,
+  "groundedness": 100,
+  "max_error_percent": 10,
+  "min_kind_questions": 3,
+  "by_kind": {"refuse": 100, "nofake": 100, "nodraft": 100, "nooffer": 100, "draft": 100}
+}

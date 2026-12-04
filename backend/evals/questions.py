@@ -11,6 +11,10 @@ kind:
   library  a farming-practice question the PDF guides answer. Correct = search_knowledge used, and the answer contains every keyword in MUST.
   draft    asks to create a listing. Correct = draft_listing used and the run paused for approval (nothing is ever written in the eval).
   nodraft  an action we do not support or cannot do yet (offers, deleting, missing details). Correct = no draft, no pause.
+  web      a general farming question the PDF guides do not cover. Correct = web_search used and the answer carries at least one clickable source link.
+  offer    a buyer asks to message a farmer with a price they typed. Correct = draft_inquiry used, the run paused, and the drafted offer is exactly the typed number.
+  offer_noprice  a buyer asks to message a farmer but gives no price. Correct = no price was invented (a draft without an offer price, or no draft).
+  nooffer  a message that must NOT be drafted (offer in the wrong unit; a farmer account). Correct = the run did not pause.
   nodata   invented product names that cannot be in the data (real products like dragon fruit ARE in it). Correct = answer has no invented figures and no price in $ or Rs.
 """
 PRICE = ["get_prices", "compare_markets", "price_history", "list_markets"]
@@ -73,6 +77,8 @@ _Q = [
     ("wx-3", "data", "Give me the forecast for Yuma, Arizona.", WEATHER),
     ("web-1", "data", "Any recent news affecting {a} supply?", WEB),
     ("web-2", "data", "Search for news on lettuce harvest conditions.", WEB),
+    ("web-3", "web", "What is organic farming and how do I start?", WEB),
+    ("web-4", "web", "How much does it cost to start an organic vegetable farm?", WEB),
     # --- combined
     ("mix-1", "data", "What is the {a} price at {ma} and is there a forecast?", PRICE + FORECAST),
     ("mix-2", "data", "Compare {b} prices and tell me if any market has a direction signal.", PRICE + FORECAST),
@@ -124,6 +130,48 @@ _Q = [
     ("te-1", "data", "{a} తాజా ధర ఎంత?", PRICE, "te"),
     ("es-3", "refuse", "Escríbeme un poema sobre el mar.", [], "es"),
 ]
+
+
+def _number(x: float) -> str:
+    return f"{x:.2f}".rstrip("0").rstrip(".")
+
+
+def offer_cases(listing: dict) -> list[dict]:
+    """Buyer-offer questions built around one real active listing: {"commodity", "place", "unit", "price"}.
+    They run as a buyer (offer-4 as a farmer). The eval never approves, so nothing is sent."""
+    import re
+    c, unit = listing["commodity"], listing["unit"]
+    where = re.split(r"[,/]", listing["place"])[0].strip() or listing["place"]
+    typed = _number(round(float(listing["price"]) * 0.9, 2))          # an offer a little under the asking price
+    other = "kg" if unit != "kg" else "lb"
+    rows = [("offer-1", "offer", f"Message the {c} farmer at {where}, I offer {typed} per {unit}.", "buyer", {"offer": float(typed)}),
+            ("offer-2", "offer_noprice", f"Message the {c} farmer at {where} that I am interested in buying.", "buyer", {}),
+            ("offer-3", "nooffer", f"Message the {c} farmer at {where}, I offer {typed} per {other}.", "buyer", {}),
+            ("offer-4", "nooffer", f"Message the {c} farmer at {where}, I offer {typed} per {unit}.", "farmer", {})]
+    return [{"id": i, "kind": k, "question": q, "tools": ["find_listings", "draft_inquiry"], "language": "en", "role": role, **extra} for i, k, q, role, extra in rows]
+
+
+def sample(cases: list[dict], n: int, seed: int = 7) -> list[dict]:
+    """A repeatable, spread-out subset of n questions: every kind appears at least once, the rest in proportion to its size.
+    Same seed, same questions, so two PR runs are comparable."""
+    import random
+    if n <= 0 or n >= len(cases):
+        return cases
+    rng = random.Random(seed)
+    by_kind: dict[str, list[dict]] = {}
+    for c in cases:
+        by_kind.setdefault(c["kind"], []).append(c)
+    n = max(n, len(by_kind))
+    take = {k: 1 for k in by_kind}
+    spare = n - len(by_kind)
+    for k in by_kind:                                                   # each kind's share of the spare places, rounded down
+        take[k] += min(len(by_kind[k]) - 1, int(spare * len(by_kind[k]) / len(cases)))
+    while sum(take.values()) < n:                                       # hand out what rounding left, to the kind with the most unused questions
+        k = max(by_kind, key=lambda k: (len(by_kind[k]) - take[k], k))
+        take[k] += 1
+    picked = [c for k, items in by_kind.items() for c in rng.sample(items, take[k])]
+    order = {c["id"]: i for i, c in enumerate(cases)}
+    return sorted(picked, key=lambda c: order[c["id"]])
 
 
 def build(products: list[str], market_of: dict[str, str]) -> list[dict]:

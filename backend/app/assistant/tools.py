@@ -196,7 +196,17 @@ def _find_listings(db, country, commodity, place=""):
          "variety": r.variety, "grade": r.grade} for r in rows_hit[:8]]}
 
 
-def _draft_inquiry(db, country, listing_id, message, offer_price=None, offer_unit="", known_numbers=()):
+_UNIT_WORDS = {"kg": "kg", "kgs": "kg", "kilo": "kg", "kilogram": "kg", "kilograms": "kg", "quintal": "quintal", "quintals": "quintal", "lb": "lb", "lbs": "lb",
+               "pound": "lb", "pounds": "lb", "bushel": "bushel", "bushels": "bushel", "tonne": "tonne", "tonnes": "tonne", "ton": "short_ton", "tons": "short_ton", "cwt": "cwt"}
+
+
+def units_the_user_named(text: str) -> set[str]:
+    """Units written after "per" or "/" in the user's own message ("2100 per quintal", "30/bushel"), as our unit ids."""
+    import re
+    return {_UNIT_WORDS[w] for w in re.findall(r"(?:per|/)\s*([a-z]+)", text.lower()) if w in _UNIT_WORDS}
+
+
+def _draft_inquiry(db, country, listing_id, message, offer_price=None, offer_unit="", known_numbers=(), user_text=""):
     """Check a buyer's message and hand it back. Nothing is written or sent here; that happens after approval, in agents_backend.
     known_numbers: figures the user typed. An offer price, or any figure in the message, must be one of them or one the listing itself shows."""
     import uuid as _uuid
@@ -210,6 +220,9 @@ def _draft_inquiry(db, country, listing_id, message, offer_price=None, offer_uni
     l = db.get(Listing, lid)
     if l is None or l.status != ListingStatus.active or l.region_code != country:
         return {"error": "that listing was not found or is no longer active; use find_listings"}
+    named = units_the_user_named(user_text)                 # read from the user's own words, so the model cannot talk its way past this
+    if offer_price is not None and named and l.unit not in named:
+        return {"error": f"the user's offer is per {'/'.join(sorted(named))} but this listing is priced per {l.unit}; ask the user to restate the offer per {l.unit}"}
     if offer_price is not None and offer_unit and str(offer_unit).lower() != l.unit:
         return {"error": f"the user's offer is per {offer_unit} but this listing is priced per {l.unit}; ask the user to restate the offer per {l.unit}"}
     allowed = [float(k) for k in known_numbers] + [float(l.price), float(l.quantity)]

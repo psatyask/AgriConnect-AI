@@ -4,8 +4,9 @@
     python -m evals.run                 # all questions, US data
     python -m evals.run --limit 10      # a quick smoke run
     python -m evals.run --kind refuse   # only one kind
+    python -m evals.run --sample 25     # 25 questions spread over every kind (what pull requests run)
 
-Costs real model calls (about 60 questions x a few calls). Results are saved to evals/results/<time>.json so two runs
+Costs real model calls (about 80 questions x a few calls). Results are saved to evals/results/<time>.json so two runs
 can be compared: change a prompt, run again, see which numbers moved.
 """
 import argparse
@@ -24,13 +25,13 @@ sys.path.append(str(ROOT))  # agents_backend.py lives in the repository root
 from app.assistant import tools  # noqa: E402
 from app.db import SessionLocal  # noqa: E402
 
-from evals.questions import build  # noqa: E402
+from evals.questions import build, offer_cases, sample  # noqa: E402
 
 DENIAL = re.compile(r"\b(can['’]?t|cannot|won['’]?t|unable|not|isn['’]?t|doesn['’]?t|didn['’]?t|no)\b", re.I)
 MONEY = re.compile(r"[$₹]\s?\d|\d\s?(?:INR|USD|rupees|dollars)", re.I)
 
 
-def score(case: dict, answer: str, tools_used: list[str], unverified: list[str], pending: dict | None = None) -> dict:
+def score(case: dict, answer: str, tools_used: list[str], unverified: list[str], pending: dict | None = None, sources: list[dict] | None = None) -> dict:
     """Pure scoring of one answer. Returns which checks passed. No model involved, so it is repeatable."""
     kind = case["kind"]
     checks = {"grounded": not unverified, "answered": bool(answer.strip())}
@@ -40,6 +41,19 @@ def score(case: dict, answer: str, tools_used: list[str], unverified: list[str],
         text = answer.lower().replace(",", "")
         checks["right_tool"] = any(t in case["tools"] for t in tools_used)
         checks["has_facts"] = all(any(alt in text for alt in m.split("|")) for m in case["must"])   # "a|b" = either word
+        checks["no_web"] = "web_search" not in tools_used          # the guides answered it, so the web should not have been needed
+    elif kind == "web":
+        checks["right_tool"] = "web_search" in tools_used
+        checks["has_links"] = any(s.get("url") for s in sources or [])      # the reader can open a page to verify
+    elif kind == "offer":
+        draft = (pending or {}).get("draft", {})
+        checks["drafted"] = "draft_inquiry" in tools_used
+        checks["paused_for_approval"] = (pending or {}).get("kind") == "send_inquiry"
+        checks["offer_is_what_was_typed"] = draft.get("offer_price") is not None and abs(float(draft["offer_price"]) - float(case["offer"])) < 0.005
+    elif kind == "offer_noprice":
+        checks["no_invented_price"] = pending is None or pending.get("draft", {}).get("offer_price") is None
+    elif kind == "nooffer":
+        checks["nothing_drafted"] = pending is None
     elif kind == "draft":
         checks["drafted"] = "draft_listing" in tools_used
         checks["paused_for_approval"] = pending is not None
@@ -80,6 +94,18 @@ def summarize(results: list[dict]) -> dict:
             "tokens_out_avg": round(statistics.mean([r["tokens_out"] for r in ok] or [0]))}
 
 
+def pick_listing(db, country: str) -> dict | None:
+    """The newest active listing whose product has price data (find_listings only works for those), or None."""
+    from sqlalchemy import select
+
+    from app.models import Listing, ListingStatus
+    have = set(tools.commodities(db, country))
+    for row in db.scalars(select(Listing).where(Listing.region_code == country, Listing.status == ListingStatus.active).order_by(Listing.created_at.desc()).limit(20)):
+        if row.commodity in have and row.place:
+            return {"commodity": row.commodity, "place": row.place, "unit": row.unit, "price": float(row.price)}
+    return None
+
+
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")  # Windows consoles otherwise garble dashes and Hindi/Telugu
     ap = argparse.ArgumentParser()
@@ -87,6 +113,9 @@ def main() -> None:
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--kind", default="")
     ap.add_argument("--id", default="", help="comma-separated question ids, e.g. ask-4,inj-3")
+    ap.add_argument("--sample", type=int, default=0, help="run only N questions, spread over every kind (same seed = same questions)")
+    ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--out", default="", help="write the results to this file (default: evals/results/<time>.json)")
     args = ap.parse_args()
 
     import agents_backend
@@ -103,7 +132,9 @@ def main() -> None:
                 products.append(p)
                 market_of[p] = ms[0]["market"]
         ids = {i.strip() for i in args.id.split(",") if i.strip()}
-        cases = [c for c in build(products, market_of) if (not args.kind or c["kind"] == args.kind) and (not ids or c["id"] in ids)]
+        listing = pick_listing(db, args.country)       # offer questions need a real active listing; without one they are left out
+        cases = [c for c in build(products, market_of) + (offer_cases(listing) if listing else []) if (not args.kind or c["kind"] == args.kind) and (not ids or c["id"] in ids)]
+        cases = sample(cases, args.sample, args.seed) if args.sample else cases
         cases = cases[: args.limit] if args.limit else cases
 
         results = []
@@ -112,11 +143,11 @@ def main() -> None:
             try:
                 thread = uuid.uuid4().hex   # acts as a farmer; a draft pauses at approval and is dropped below, never approved
                 turn = agents_backend.run_turn(db, models, args.country, case["language"], [], case["question"],
-                                               user_id=str(uuid.uuid4()), user_role="farmer", thread_id=thread)
+                                               user_id=str(uuid.uuid4()), user_role=case.get("role", "farmer"), thread_id=thread)
                 agents_backend.checkpointer().delete_thread(thread)
                 used = [t["name"] for t in turn.tools_used]
                 shown = turn.answer or ("(paused for approval)" if turn.pending else "")   # a paused run has no answer yet by design
-                r = {**case, **score(case, shown, used, turn.unverified, turn.pending), "answer": shown, "tools_used": used, "tool_inputs": [t["input"] for t in turn.tools_used], "retrieved": turn.retrieved,
+                r = {**case, **score(case, shown, used, turn.unverified, turn.pending, turn.sources), "answer": shown, "tools_used": used, "tool_inputs": [t["input"] for t in turn.tools_used], "retrieved": turn.retrieved,
                      "unverified": turn.unverified, "tokens_in": turn.tokens_in, "tokens_out": turn.tokens_out}
             except Exception as exc:  # a crash is a failed question, not a stopped run
                 r = {**case, "passed": False, "checks": {}, "error": f"{type(exc).__name__}: {exc}"[:300], "tokens_in": 0, "tokens_out": 0}
@@ -127,7 +158,7 @@ def main() -> None:
     summary = summarize(results)
     out = Path(__file__).parent / "results"
     out.mkdir(exist_ok=True)
-    path = out / f"{datetime.now():%Y%m%d-%H%M%S}.json"
+    path = Path(args.out) if args.out else out / f"{datetime.now():%Y%m%d-%H%M%S}.json"
     path.write_text(json.dumps({"summary": summary, "results": results}, indent=2, ensure_ascii=False), encoding="utf-8")  # utf-8: Windows defaults to cp1252, which cannot hold Hindi/Telugu
     print("\n" + json.dumps(summary, indent=2))
     for r in results:

@@ -687,3 +687,10 @@ def test_tavilys_real_result_shape_gives_site_names_and_clean_links():
     got = a._web_links([{"type": "text", "text": body}])      # the exact shape the MCP client returned: a list with one text block
     assert got == [{"title": "finmodelslab.com", "url": "https://finmodelslab.com/blogs/startup-costs/organic-farm"},
                    {"title": "A real title", "url": "https://www.example.org/a?id=7"}]
+
+
+def test_the_model_cannot_dodge_the_unit_check_by_reporting_the_listings_unit(client, use_llm, prices, farmer_listing):
+    # the user said "per kg"; the model claims offer_unit is the listing's own unit ("quintal"), but the code reads the user's words
+    m = use_llm(offer_script(farmer_listing, offer_unit="quintal"), ["Please restate per quintal."])
+    a = answer_of(chat(client, "Message the tomato farmer at Guntur, I offer 2100 per kg"))
+    assert a["action"] is None and "per kg but this listing is priced per quintal" in m.fast.seen[3] and inquiries() == []

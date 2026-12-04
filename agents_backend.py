@@ -413,7 +413,7 @@ def build_graph(db: Session, models: Models, emit: Emit = lambda *_: None):
         if tool_name == "draft_listing":       # the only prices a draft may use: this turn's lookups and the user's own message
             return {"known_numbers": grounding.numbers_in(state.get("evidence", [])) + grounding.numbers_in(state["question"])}
         if tool_name == "draft_inquiry":       # an offer may only use numbers the buyer typed
-            return {"known_numbers": grounding.numbers_in(state["question"])}
+            return {"known_numbers": grounding.numbers_in(state["question"]), "user_text": state["question"]}
         return {}
 
     def make_agent(name: str, allowed: set[str], specs: list[dict], run_tool, bucket: str, extra_prompt=None):
