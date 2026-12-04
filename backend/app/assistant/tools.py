@@ -49,7 +49,8 @@ TOOLS = [
     _schema("draft_inquiry", "Prepare a message from the buyer to the farmer of one listing, optionally with an offered price, for the buyer to approve. Saves and sends NOTHING: a person approves it first. offer_price must be a number the user stated.",
             {"listing_id": {"type": "string", "description": "listing_id exactly as returned by find_listings"},
              "message": {"type": "string", "description": "short, polite message to the farmer, in the user's words; no prices except ones the user stated or the listing shows"},
-             "offer_price": {"type": "number", "description": "price per unit the user offers; omit if they gave none"}},
+             "offer_price": {"type": "number", "description": "price per unit the user offers; omit if they gave none"},
+             "offer_unit": {"type": "string", "description": "the unit the user gave for their offer (bushel, quintal, kg...), exactly as they said it; omit if they gave none"}},
             ["listing_id", "message"]),
     _schema("list_signals", "Products whose direction lean passed testing, with how many price lines lean up or down.", {}),
 ]
@@ -178,19 +179,24 @@ def _draft_listing(db, country, commodity, quantity, unit, price, place="", vari
 
 
 def _find_listings(db, country, commodity, place=""):
-    """Active listings the buyer could contact. Read-only."""
-    q = select(Listing).where(Listing.region_code == country, Listing.commodity == commodity, Listing.status == ListingStatus.active)
-    if place:
-        q = q.where(Listing.place.ilike(f"%{place}%"))
-    rows = db.scalars(q.order_by(Listing.created_at.desc()).limit(8)).all()
-    if not rows:
-        return {"commodity": commodity, "listings": [], "note": "no active listings match"}
+    """Active listings the buyer could contact. Read-only. The place is matched by its words, so "Birmingham, alabama" finds "Birmingham/Alabama"."""
+    import re
+    rows = db.scalars(select(Listing).where(Listing.region_code == country, Listing.commodity == commodity, Listing.status == ListingStatus.active)
+                      .order_by(Listing.created_at.desc()).limit(50)).all()
+    words = [w for w in re.findall(r"[a-z0-9]+", place.lower()) if len(w) > 2]
+    if words:
+        every = [r for r in rows if all(w in r.place.lower() for w in words)]
+        rows_hit = every or [r for r in rows if any(w in r.place.lower() for w in words)]   # all words first, else any word
+    else:
+        rows_hit = rows
+    if not rows_hit:
+        return {"commodity": commodity, "listings": [], "note": "no active listings match that place", "other_places": sorted({r.place for r in rows if r.place})[:8]}
     return {"commodity": commodity, "listings": [
         {"listing_id": str(r.id), "place": r.place, "quantity": float(r.quantity), "unit": r.unit, "price": float(r.price), "currency": r.currency,
-         "variety": r.variety, "grade": r.grade} for r in rows]}
+         "variety": r.variety, "grade": r.grade} for r in rows_hit[:8]]}
 
 
-def _draft_inquiry(db, country, listing_id, message, offer_price=None, known_numbers=()):
+def _draft_inquiry(db, country, listing_id, message, offer_price=None, offer_unit="", known_numbers=()):
     """Check a buyer's message and hand it back. Nothing is written or sent here; that happens after approval, in agents_backend.
     known_numbers: figures the user typed. An offer price, or any figure in the message, must be one of them or one the listing itself shows."""
     import uuid as _uuid
@@ -204,6 +210,8 @@ def _draft_inquiry(db, country, listing_id, message, offer_price=None, known_num
     l = db.get(Listing, lid)
     if l is None or l.status != ListingStatus.active or l.region_code != country:
         return {"error": "that listing was not found or is no longer active; use find_listings"}
+    if offer_price is not None and offer_unit and str(offer_unit).lower() != l.unit:
+        return {"error": f"the user's offer is per {offer_unit} but this listing is priced per {l.unit}; ask the user to restate the offer per {l.unit}"}
     allowed = [float(k) for k in known_numbers] + [float(l.price), float(l.quantity)]
     if offer_price is not None and not any(abs(float(offer_price) - float(k)) < 0.005 for k in known_numbers):
         return {"error": "the offer price must be a number the user stated; ask the user for it"}

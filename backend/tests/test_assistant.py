@@ -563,3 +563,18 @@ def test_farmers_cannot_draft_offers(client, use_llm, prices):
     m = use_llm([GATE_OFFER], ["Only buyer accounts can message farmers."])
     a = answer_of(chat(client, OFFER))
     assert a["action"] is None and "only buyer accounts" in m.main.seen[0] and inquiries() == []
+
+
+def test_the_place_is_matched_by_its_words_not_the_exact_text(client, use_llm, prices, farmer_listing):
+    from app.assistant import tools
+    with SessionLocal() as db:
+        for q in ("Guntur", "guntur , andhra", "Andhra/Guntur"):
+            assert len(tools.run(db, "IN", "find_listings", {"commodity": "tomato", "place": q})["listings"]) == 1
+        miss = tools.run(db, "IN", "find_listings", {"commodity": "tomato", "place": "Kurnool"})
+        assert miss["listings"] == [] and miss["other_places"] == ["Guntur"]
+
+
+def test_an_offer_in_another_unit_than_the_listing_is_refused(client, use_llm, prices, farmer_listing):
+    m = use_llm(offer_script(farmer_listing, offer_unit="kg"), ["Please restate per quintal."])
+    a = answer_of(chat(client, "Message the tomato farmer at Guntur, I offer 2100 per kg"))
+    assert a["action"] is None and "per kg but this listing is priced per quintal" in m.fast.seen[3] and inquiries() == []

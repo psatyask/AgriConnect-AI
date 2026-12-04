@@ -228,7 +228,7 @@ Price lookups already made this turn:
 OFFER_EXTRA = """
 You prepare a message from a buyer to a farmer. Step 1: call find_listings for the product (and place if the user gave one). Step 2: if exactly one listing fits,
 call draft_inquiry with its listing_id and a short polite message in the user's words. If several fit, call no more tools and name them so the user can choose.
-Put an offered price in offer_price ONLY if the user typed one; never put figures in the message that the user did not give.
+Put an offered price in offer_price ONLY if the user typed one, and the unit they gave in offer_unit; never put figures in the message that the user did not give.
 A person approves every draft; you cannot send anything."""
 
 COMPOSER_PROMPT = """You write the final answer of AgriConnect's market assistant for {country}, in {language}.
