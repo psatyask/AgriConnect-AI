@@ -7,6 +7,7 @@ How cards are made (nothing reaches the assistant until you approve it):
     python -m app.assistant.cards draft --limit 20   # the small model writes Q/A drafts from passages that hold facts
     python -m app.assistant.cards review             # you see passage + draft: y approve, n reject, e edit, q quit
     python -m app.assistant.cards list               # what is approved
+    python -m app.assistant.cards remove 3 4 8       # take approved cards out of service by id
 
 A draft is dropped automatically if its answer holds a number that is not in the passage.
 """
@@ -31,7 +32,9 @@ MIN_CARD_COVER = 0.5    # ...and share of the card question's words found in the
 
 DRAFT_PROMPT = """You turn one passage from a farming guide into ONE fact card, or skip it.
 A card is a question a farmer might ask and a short answer (max 2 sentences) using ONLY the passage. Keep numbers exactly as written.
-Skip (reply {{"skip": true}}) if the passage has no concrete fact, rule, number or definition.
+The question must make sense on its own, with no one having seen the passage: never write "the passage", "the text", "the guide", "the figure",
+"mentioned" or "according to". Name the subject in full (say "raw manure", not "it").
+Skip (reply {{"skip": true}}) if the passage has no concrete fact, rule, number or definition, or is a table of contents, a list of figures or a caption.
 Reply with JSON only: {{"question": "...", "answer": "..."}}
 
 Passage:
@@ -65,11 +68,23 @@ def find(db: Session, query: str) -> dict | None:
 
 
 # ---------------------------------------------------------------- making cards
+VAGUE = re.compile(r"\b(passage|the text|the guide|figure \d|mentioned|according to|this section|the document)\b", re.I)
+
+
+def _spread(db: Session) -> list[KnowledgeChunk]:
+    """Passages from every document in turn (doc A, doc B, doc C, doc A ...), so drafts cover the whole library, not just the first PDF."""
+    by_doc: dict[int, list[KnowledgeChunk]] = {}
+    for ch in db.scalars(select(KnowledgeChunk).order_by(KnowledgeChunk.id)):
+        by_doc.setdefault(ch.doc_id, []).append(ch)
+    lists = list(by_doc.values())
+    return [lst[i] for i in range(max(map(len, lists), default=0)) for lst in lists if i < len(lst)]
+
+
 def draft(db: Session, model, limit: int) -> int:
     """Ask the small model for card drafts from passages that contain figures. Returns how many drafts were saved."""
     done = {r for (r,) in db.execute(select(KnowledgeCard.chunk_id).where(KnowledgeCard.chunk_id.is_not(None)))}
     saved = 0
-    for ch in db.scalars(select(KnowledgeChunk).order_by(KnowledgeChunk.id)):
+    for ch in _spread(db):
         if saved >= limit:
             break
         if ch.id in done or not re.search(r"\d", ch.text):   # facts with numbers are the ones worth a reviewed card
@@ -79,7 +94,7 @@ def draft(db: Session, model, limit: int) -> int:
         except Exception:
             continue
         q, a = str(out.get("question", "")).strip(), str(out.get("answer", "")).strip()
-        if out.get("skip") or not q or not a or len(a) > 400:
+        if out.get("skip") or not q or not a or len(a) > 400 or VAGUE.search(q):   # a question that only makes sense next to the passage is useless
             continue
         if not set(numbers_in(a)) <= set(numbers_in(ch.text)):    # a number the passage does not contain: drop the draft
             continue
@@ -118,7 +133,8 @@ def review(db: Session) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("action", choices=["draft", "review", "list"])
+    ap.add_argument("action", choices=["draft", "review", "list", "remove"])
+    ap.add_argument("ids", nargs="*", type=int, help="card ids to take out of service (remove)")
     ap.add_argument("--limit", type=int, default=20)
     args = ap.parse_args()
     with SessionLocal() as db:
@@ -131,6 +147,11 @@ def main() -> None:
             print(f"saved {draft(db, models.fast, args.limit)} drafts; now run: python -m app.assistant.cards review")
         elif args.action == "review":
             review(db)
+        elif args.action == "remove":
+            for card in db.scalars(select(KnowledgeCard).where(KnowledgeCard.id.in_(args.ids))):
+                card.status = "rejected"
+            db.commit()
+            print(f"removed {args.ids}")
         else:
             for c in db.scalars(select(KnowledgeCard).where(KnowledgeCard.status == "approved")):
                 print(f"[{c.id}] {c.question}\n     {c.answer}")

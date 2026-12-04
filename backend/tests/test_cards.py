@@ -88,3 +88,32 @@ def test_draft_saves_grounded_cards_only(lib):
 def test_draft_drops_ungrounded_skipped_or_unreadable(lib, reply):
     with SessionLocal() as db:
         assert cards.draft(db, FakeModel(reply), 5) == 0 and db.query(KnowledgeCard).count() == 0
+
+
+def test_draft_drops_questions_that_only_make_sense_next_to_the_passage(lib):
+    with SessionLocal() as db:
+        vague = FakeModel('{"question": "What does the passage say about harvest?", "answer": "36 months."}')
+        assert cards.draft(db, vague, 5) == 0
+
+
+def test_draft_spreads_across_documents(lib):
+    with SessionLocal() as db:
+        d2 = KnowledgeDoc(name="Second Guide", sha256="z" * 64, pages=1)
+        db.add(d2)
+        db.flush()
+        for i in range(3):   # the first document has one passage, the second has three: order must alternate
+            db.add(KnowledgeChunk(doc_id=d2.id, page=i + 1, text=f"Rule {i}: keep 10 rows apart."))
+        db.commit()
+        docs = [c.doc_id for c in cards._spread(db)]
+        assert docs[:2] == [lib[0], d2.id] and len(docs) == 4
+
+
+def test_remove_takes_a_card_out_of_service(lib, monkeypatch):
+    add_card(*lib)
+    monkeypatch.setattr("sys.argv", ["cards", "remove", "1"])
+    with SessionLocal() as db:
+        cid = db.query(KnowledgeCard).one().id
+    monkeypatch.setattr("sys.argv", ["cards", "remove", str(cid)])
+    cards.main()
+    with SessionLocal() as db:
+        assert db.query(KnowledgeCard).one().status == "rejected" and cards.find(db, "how many months free of prohibited substances before harvest") is None
