@@ -335,14 +335,35 @@ def test_farming_question_is_answered_from_the_library_with_a_page_citation(clie
 def test_library_figures_are_checked_too(client, use_llm, library):
     login(client)
     use_llm([GATE_KNOWLEDGE, call("search_knowledge", query="harvest"), "ok"], ["It is 18 months before harvest."] * 3)
-    assert next(d for e, d in events(chat(client)) if e == "answer")["unverified"] == ["18"]
+    assert next(d for e, d in events(chat(client, "How many months before harvest?")) if e == "answer")["unverified"] == ["18"]
 
 
-def test_nothing_in_the_library_is_reported_not_invented(client, use_llm, library):
+def test_nothing_in_the_library_falls_back_to_a_labelled_web_search(client, use_llm, library, monkeypatch):
+    import agents_backend
+    monkeypatch.setattr(agents_backend, "_run_research", lambda n, a: {"data": "Organic farming avoids synthetic pesticides.", "sources": ["Web search (Tavily), not a price source"]})
     login(client)
-    m = use_llm([GATE_KNOWLEDGE, call("search_knowledge", query="quantum blockchain farming"), "none"], ["The library does not cover that."])
+    m = use_llm([GATE_KNOWLEDGE, call("search_knowledge", query="quantum blockchain farming"), "none", call("web_search", query="what is organic farming"), "found"],
+                ["The guides did not cover it. From web search: organic farming avoids synthetic pesticides."])
     answer = next(d for e, d in events(chat(client, "quantum blockchain farming?")) if e == "answer")
-    assert answer["sources"] == [] and "nothing relevant" in m.fast.seen[2]
+    assert answer["sources"] == [{"source": "Web search (Tavily), not a price source"}]
+    assert "nothing relevant" in m.fast.seen[2] and "library had nothing" in m.fast.seen[3] and "avoids synthetic pesticides" in m.main.seen[0]
+
+
+def test_when_the_library_and_the_web_both_come_up_empty_it_says_so(client, use_llm, library, monkeypatch):
+    import agents_backend
+    monkeypatch.setattr(agents_backend, "_run_research", lambda n, a: {"error": "RuntimeError: TAVILY_API_KEY is missing"})
+    login(client)
+    use_llm([GATE_KNOWLEDGE, call("search_knowledge", query="quantum blockchain farming"), "none", call("web_search", query="x"), "unavailable"], ["I could not find that."])
+    answer = next(d for e, d in events(chat(client, "quantum blockchain farming?")) if e == "answer")
+    assert answer["sources"] == [] and "could not find" in answer["text"]
+
+
+def test_a_library_hit_does_not_trigger_a_web_search(client, use_llm, library, monkeypatch):
+    import agents_backend
+    monkeypatch.setattr(agents_backend, "_run_research", lambda n, a: pytest.fail("the web must not be searched when the library answered"))
+    login(client)
+    use_llm([GATE_KNOWLEDGE, call("search_knowledge", query="months before harvest"), "ok"], ["36 months (Transitioning to Organic Production, p. 26)."])
+    assert next(d for e, d in events(chat(client, "months before harvest prohibited substances?")) if e == "answer")["sources"]
 
 
 def test_knowledge_agent_cannot_read_prices_and_price_agent_cannot_search_the_library(client, use_llm, library, prices):

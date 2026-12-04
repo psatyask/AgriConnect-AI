@@ -231,6 +231,10 @@ call draft_inquiry with its listing_id and a short polite message in the user's 
 Put an offered price in offer_price ONLY if the user typed one, and the unit they gave in offer_unit; never put figures in the message that the user did not give.
 A person approves every draft; you cannot send anything."""
 
+WEB_FALLBACK_EXTRA = """
+The guide library had nothing on this question. Call web_search once, with a short English query that matches what the user asked
+(a general explanation, how to get started, typical costs). Do not search for prices of crops."""
+
 COMPOSER_PROMPT = """You write the final answer of AgriConnect's market assistant for {country}, in {language}.
 Use ONLY the evidence below. Every price, percentage, date and count must come from it. If the evidence is empty or says there is no data or no forecast, say so plainly and why.
 - Give unit, currency and report date with prices, and name the source.
@@ -238,6 +242,7 @@ Use ONLY the evidence below. Every price, percentage, date and count must come f
 - A direction lean is the chance the next 7-day move is up, if it moves 2% or more. It is not a price and not a promise.
 - Library answers: use ONLY the library results (a "reviewed_answer" card, or passages), name the source (document, page) next to each fact, and if the passages do not answer the question say the library does not cover it. Never give doses, spray rates or treatments for the user's own field.
 - Listings: say a listing was created only if the agent notes contain "approval: created". If they say rejected, say nothing was saved. If a draft was never made, say why from the notes.
+- If the library had nothing but web results exist, say in one short clause that the guides did not cover it, then answer from the web results, labelled as web search, with the source names. General explanations and typical costs are fine; still no doses or advice for the user's own field.
 - Messages to farmers: say a message was sent only if the agent notes contain "approval: sent". If they say rejected, say nothing was sent. If several listings fit or none was found, say so from the notes.
 - Weather and web results are outside data, not reported prices. Label them ("weather forecast", "news") and never present them as a market price.
 - Keep it short: a few sentences; a small list only when comparing markets.
@@ -437,6 +442,8 @@ def build_graph(db: Session, models: Models, emit: Emit = lambda *_: None):
     graph.add_node("price_agent", make_agent("price_agent", PRICE_TOOLS, price_specs, db_tool, "evidence"))
     graph.add_node("forecast_agent", make_agent("forecast_agent", FORECAST_TOOLS, forecast_specs, db_tool, "evidence"))
     graph.add_node("research_agent", make_agent("research_agent", RESEARCH_TOOLS, RESEARCH_SPECS, lambda _c, n, a: _run_research(n, a), "research"))
+    web_only = [sp for sp in RESEARCH_SPECS if sp["function"]["name"] == "web_search"]
+    graph.add_node("web_fallback", make_agent("web_fallback", {"web_search"}, web_only, lambda _c, n, a: _run_research(n, a), "research", extra_prompt=lambda st: WEB_FALLBACK_EXTRA))
     knowledge_specs = [_tool_spec(n) for n in sorted(KNOWLEDGE_TOOLS)]
     graph.add_node("knowledge_agent", make_agent("knowledge_agent", KNOWLEDGE_TOOLS, knowledge_specs, db_tool, "knowledge"))
     listing_specs = [_tool_spec(n) for n in sorted(LISTING_TOOLS)]
@@ -494,10 +501,20 @@ def build_graph(db: Session, models: Models, emit: Emit = lambda *_: None):
 
     graph.add_edge(START, "supervisor")
     graph.add_conditional_edges("supervisor", after_supervisor, [*AGENT_ORDER, END])
+    def library_had_nothing(state: State) -> bool:
+        """The knowledge agent ran, but no reviewed card and no passage came back."""
+        return not any(k["result"].get("reviewed_answer") or k["result"].get("passages") for k in state.get("knowledge", []))
+
     for agent in AGENT_ORDER[:-1]:  # after each agent: the next selected one, or the composer; the two writers end at approval instead
         later = AGENT_ORDER[AGENT_ORDER.index(agent) + 1:]
         goes_to = "approval" if agent == "listing_agent" else "composer"
-        graph.add_conditional_edges(agent, after_agent(agent, goes_to), [*later, goes_to])
+        route = after_agent(agent, goes_to)
+        if agent == "knowledge_agent":   # nothing in the guides: try the web instead of giving up (unless web research already ran)
+            route = (lambda r: lambda st: "web_fallback" if library_had_nothing(st) and "research_agent" not in st.get("selected_agents", []) else r(st))(route)
+            graph.add_conditional_edges(agent, route, [*later, goes_to, "web_fallback"])
+            graph.add_conditional_edges("web_fallback", after_agent(agent, goes_to), [*later, goes_to])
+        else:
+            graph.add_conditional_edges(agent, route, [*later, goes_to])
     graph.add_edge("offer_agent", "approval")     # a draft always goes through the approval pause
     graph.add_edge("approval", "composer")
     graph.add_edge("composer", "verifier")
