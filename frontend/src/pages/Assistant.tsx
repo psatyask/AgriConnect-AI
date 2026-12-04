@@ -166,7 +166,9 @@ export function Assistant() {
                 {m.sources && m.sources.length > 0 && (
                   <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs" style={{ color: 'var(--muted)' }}>
                     <span className="font-medium">{t('assistant.sources')}</span>
-                    {m.sources.map((s) => <span key={s.source} className="rounded-full border px-2.5 py-0.5" style={line}>{s.source}</span>)}
+                    {m.sources.map((s) => s.url && /^https?:\/\//.test(s.url)
+                      ? <a key={s.url} href={s.url} target="_blank" rel="noopener noreferrer" className="max-w-full truncate rounded-full border px-2.5 py-0.5 underline-offset-2 hover:underline" style={{ ...line, color: 'var(--link)' }} title={s.url}>{s.source}</a>
+                      : <span key={s.source} className="rounded-full border px-2.5 py-0.5" style={line}>{s.source}</span>)}
                   </div>
                 )}
                 <div className="mt-2 flex flex-wrap items-center gap-3 text-xs" style={{ color: 'var(--muted)' }}>

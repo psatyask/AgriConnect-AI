@@ -160,3 +160,15 @@ test('words of the answer appear as they arrive and the checked answer replaces 
   expect(await screen.findByText('Guntur reported 2,200 per quintal.')).toBeInTheDocument()
   expect(screen.queryByText(/^Guntur reported $/)).toBeNull()      // the draft is gone, only the checked answer remains
 })
+
+test('web sources are links that open in a new tab, and non-web sources stay plain text', async () => {
+  mockApi({ me: ME, chat: sse([['answer', { text: 'From the web.', sources: [{ source: 'Agmarknet' }, { source: 'Organic guide', url: 'https://example.org/a' }, { source: 'Bad', url: 'javascript:alert(1)' }], unverified: [] }], ['done', {}]]) })
+  page()
+  await userEvent.type(await screen.findByRole('textbox'), 'organic{Enter}')
+  const link = await screen.findByRole('link', { name: 'Organic guide' })
+  expect(link).toHaveAttribute('href', 'https://example.org/a')
+  expect(link).toHaveAttribute('target', '_blank')
+  expect(link.getAttribute('rel')).toContain('noopener')
+  expect(screen.queryByRole('link', { name: 'Bad' })).toBeNull()
+  expect(screen.getByText('Agmarknet').tagName).toBe('SPAN')
+})

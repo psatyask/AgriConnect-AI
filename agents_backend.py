@@ -314,6 +314,28 @@ def _read_json(raw: str) -> dict:
     return json.loads(raw[raw.index("{"): raw.rindex("}") + 1])
 
 
+def _web_links(out: Any) -> list[dict]:
+    """Pull (title, url) pairs out of a web search result so the reader can open the pages. Handles Tavily's JSON and its plain-text format;
+    only http(s) links are kept."""
+    import re
+    if isinstance(out, list):                               # content blocks: [{"type": "text", "text": "..."}]
+        out = "\n".join(b.get("text", "") if isinstance(b, dict) else str(b) for b in out)
+    links: list[dict] = []
+    try:
+        data = json.loads(out) if isinstance(out, str) else out
+        for r in (data.get("results", []) if isinstance(data, dict) else []):
+            links.append({"title": str(r.get("title") or r.get("url", "")), "url": str(r.get("url", ""))})
+    except ValueError:
+        for m in re.finditer(r"Title:\s*(.+?)\s*\n\s*URL:\s*(\S+)", str(out)):
+            links.append({"title": m.group(1), "url": m.group(2)})
+    seen, keep = set(), []
+    for link in links:
+        if link["url"].startswith(("http://", "https://")) and link["url"] not in seen:
+            seen.add(link["url"])
+            keep.append({"title": link["title"][:120], "url": link["url"]})
+    return keep[:5]
+
+
 def _run_research(name: str, args: dict) -> dict:
     """Run one MCP tool (web search or weather). Failures come back as {"error": ...}; the agent then says it is unavailable."""
     import asyncio
@@ -327,7 +349,10 @@ def _run_research(name: str, args: dict) -> dict:
             out = asyncio.run(mcp_client.weather_mcp_forecast(str(args.get("place", "")), int(args.get("days", 7))))
     except Exception as exc:
         return {"error": f"{type(exc).__name__}: {exc}"[:300]}
-    return {"data": out, "sources": [RESEARCH_SOURCE[name]]}
+    result = {"data": out, "sources": [RESEARCH_SOURCE[name]]}
+    if name == "web_search":
+        result["links"] = _web_links(out)                   # shown to the reader as clickable sources
+    return result
 
 
 # ---------------------------------------------------------------- the graph
@@ -547,9 +572,10 @@ def _retrieved(final: dict) -> list[str]:
 def _turn(final: dict) -> Turn:
     tokens = final.get("tokens", [])
     paused = final.get("__interrupt__")                      # set when the run stopped at approval, waiting for the user
+    web = [{"source": link["title"], "url": link["url"]} for r in final.get("research", []) for link in r["result"].get("links", [])]
     return Turn(answer=final.get("answer", "").strip(),
                 tools_used=final.get("tools_used", []),
-                sources=[{"source": s} for s in dict.fromkeys(final.get("sources", []))],  # unique, in order
+                sources=[{"source": s} for s in dict.fromkeys(final.get("sources", []))] + web[:5],  # labels first, then the pages themselves
                 unverified=final.get("unverified", []),
                 tokens_in=sum(tokens[0::2]), tokens_out=sum(tokens[1::2]),
                 retrieved=_retrieved(final), pending=paused[0].value if paused else None)

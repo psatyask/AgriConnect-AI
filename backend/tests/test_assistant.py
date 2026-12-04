@@ -647,3 +647,23 @@ def test_passages_that_do_answer_keep_the_web_out(client, use_llm, library, monk
     login(client)
     use_llm([GATE_KNOWLEDGE, call("search_knowledge", query="months before harvest"), "A passage answers it.\ncovers: yes"], ["36 months (Transitioning to Organic Production, p. 26)."])
     assert next(d for e, d in events(chat(client, "months before harvest prohibited substances?")) if e == "answer")["sources"]
+
+
+# ---------------------------------------------------------------- clickable web sources
+def test_web_links_are_read_from_json_and_from_plain_text_and_unsafe_ones_dropped():
+    import agents_backend
+    as_json = '{"results": [{"title": "Organic guide", "url": "https://example.org/a"}, {"title": "Bad", "url": "javascript:alert(1)"}, {"title": "Dup", "url": "https://example.org/a"}]}'
+    assert agents_backend._web_links(as_json) == [{"title": "Organic guide", "url": "https://example.org/a"}]
+    text = "Detailed Results:\n\nTitle: Farm costs\nURL: https://example.org/costs\nContent: ...\n\nTitle: Soil\nURL: http://example.org/soil\nContent: ..."
+    assert [l["url"] for l in agents_backend._web_links([{"type": "text", "text": text}])] == ["https://example.org/costs", "http://example.org/soil"]
+    assert agents_backend._web_links("no links here") == []
+
+
+def test_the_answer_carries_the_pages_the_web_search_found(client, use_llm, library, monkeypatch):
+    import agents_backend
+    monkeypatch.setattr(agents_backend, "_run_research", lambda n, a: {"data": "x", "sources": ["Web search (Tavily), not a price source"],
+                                                                      "links": [{"title": "Organic guide", "url": "https://example.org/a"}]})
+    login(client)
+    use_llm([GATE_RESEARCH, call("web_search", query="organic farming"), "ok"], ["From the web: organic farming avoids synthetic inputs."])
+    answer = next(d for e, d in events(chat(client, "news on organic farming")) if e == "answer")
+    assert {"source": "Organic guide", "url": "https://example.org/a"} in answer["sources"]
