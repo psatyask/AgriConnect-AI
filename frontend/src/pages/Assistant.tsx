@@ -73,6 +73,7 @@ export function Assistant() {
   const [sid, setSid] = useState<number | null>(null)
   const [msgs, setMsgs] = useState<ChatMessage[]>([])
   const [live, setLive] = useState<string[]>([])
+  const [partial, setPartial] = useState('')   // the answer so far, while it is being written
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [text, setText] = useState('')
@@ -86,15 +87,17 @@ export function Assistant() {
   const send = useCallback(async (message: string) => {
     const m = message.trim()
     if (!m || busy) return
-    setBusy(true); setError(''); setLive([]); setText('')
+    setBusy(true); setError(''); setLive([]); setPartial(''); setText('')
     setMsgs((x) => [...x, { role: 'user', content: m }])
     await streamChat({ message: m, country: region.code, language: language.code, session_id: sid }, {
       onSession: setSid,
       onTool: (tool) => setLive((x) => [...x, tool.name]),
-      onAnswer: (a) => setMsgs((x) => [...x, { role: 'assistant', content: a.text, sources: a.sources, unverified: a.unverified, action: a.action }]),
+      onToken: (tok) => setPartial((x) => x + tok),
+      onReset: () => setPartial(''),
+      onAnswer: (a) => { setPartial(''); setMsgs((x) => [...x, { role: 'assistant', content: a.text, sources: a.sources, unverified: a.unverified, action: a.action }]) },
       onError: setError,
     }).catch(() => setError(t('assistant.failed')))
-    setBusy(false); setLive([])
+    setBusy(false); setLive([]); setPartial('')
     qc.invalidateQueries({ queryKey: ['assistant-sessions'] })
   }, [busy, region.code, language.code, sid, qc, t])
 
@@ -182,6 +185,7 @@ export function Assistant() {
                 <div className="mb-2 flex flex-wrap gap-1.5">
                   {live.map((n, i) => <span key={i} className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs" style={line}><Check size={12} aria-hidden style={{ color: 'var(--link)' }} />{toolLabel(n)}</span>)}
                 </div>
+                {partial && <Markdown text={partial} />}
                 <span className="inline-flex items-center gap-1.5 text-sm" style={{ color: 'var(--muted)' }}><span className="dot" /><span className="dot" /><span className="dot" /><span className="ml-1">{t('assistant.working')}</span></span>
               </div>
             </div>

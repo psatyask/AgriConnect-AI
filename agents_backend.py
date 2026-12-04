@@ -118,7 +118,7 @@ def get_models() -> Models | None:
     key = settings.openai_api_key.strip()
     return Models(
         fast=ChatOpenAI(model=settings.assistant_fast_model, api_key=key, timeout=45, max_retries=2),
-        main=ChatOpenAI(model=settings.assistant_model, api_key=key, timeout=60, max_retries=2),
+        main=ChatOpenAI(model=settings.assistant_model, api_key=key, timeout=60, max_retries=2, stream_usage=True),  # usage is still reported when streamed
     )
 
 
@@ -267,6 +267,21 @@ def _tokens(msg: BaseMessage) -> list[int]:
     return [u.get("input_tokens", 0), u.get("output_tokens", 0)]
 
 
+def _stream_answer(model: BaseChatModel, msgs: list[BaseMessage], emit: Emit) -> BaseMessage:
+    """Ask the model and pass its words to the page as they arrive, so the reader is not staring at a blank screen.
+    The page may only show words up to the first digit: every figure in an answer is checked against the evidence before it
+    is shown (see verifier), so nothing after the first digit leaves until the check has passed. The checked answer then replaces the draft."""
+    full, sent = None, 0
+    for chunk in model.stream(msgs):
+        full = chunk if full is None else full + chunk
+        text = _text(full)
+        digit = next((i for i, c in enumerate(text) if c.isdigit()), len(text))
+        if digit > sent:                                     # once a digit appears, `digit` stops growing, so nothing more is sent
+            emit("token", {"text": text[sent:digit]})
+            sent = digit
+    return full if full is not None else AIMessage("")
+
+
 def _history(state: State) -> list[BaseMessage]:
     """Earlier chat turns, so follow-ups like "and in Kurnool?" make sense."""
     return [HumanMessage(m["content"]) if m["role"] == "user" else AIMessage(m["content"]) for m in state.get("history", [])]
@@ -383,7 +398,11 @@ def build_graph(db: Session, models: Models, emit: Emit = lambda *_: None):
         msgs: list[BaseMessage] = [SystemMessage(prompt), *_history(state), HumanMessage(state["question"])]
         if state.get("feedback"):                            # second try: show it what was wrong
             msgs += [AIMessage(state.get("answer", "")), HumanMessage(state["feedback"])]
-        ai = models.main.invoke(msgs)
+        if state.get("feedback"):
+            emit("reset", {})                                # the first draft is being redone: the page drops what it showed
+            ai = models.main.invoke(msgs)
+        else:
+            ai = _stream_answer(models.main, msgs, emit)
         return {"answer": _text(ai).strip(), "feedback": "", "tokens": state.get("tokens", []) + _tokens(ai)}
 
     # -- 4. verifier: code, not a model. Are all figures in the answer found in the evidence?

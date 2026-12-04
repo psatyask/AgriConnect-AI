@@ -578,3 +578,32 @@ def test_an_offer_in_another_unit_than_the_listing_is_refused(client, use_llm, p
     m = use_llm(offer_script(farmer_listing, offer_unit="kg"), ["Please restate per quintal."])
     a = answer_of(chat(client, "Message the tomato farmer at Guntur, I offer 2100 per kg"))
     assert a["action"] is None and "per kg but this listing is priced per quintal" in m.fast.seen[3] and inquiries() == []
+
+
+# ---------------------------------------------------------------- streaming
+def test_the_answer_streams_only_up_to_its_first_figure_and_the_checked_answer_replaces_it(client, use_llm, prices):
+    login(client)
+    use_llm([GATE_PRICE, call("get_prices", commodity="tomato"), "ok"], ["Guntur reported 2,200 per quintal, Kurnool 2,450."])
+    ev = events(chat(client))
+    streamed = "".join(d["text"] for e, d in ev if e == "token")
+    final = next(d for e, d in ev if e == "answer")["text"]
+    assert streamed == "Guntur reported " and not any(c.isdigit() for c in streamed)   # nothing after the first figure leaves early
+    assert final == "Guntur reported 2,200 per quintal, Kurnool 2,450."
+    assert [e for e, _ in ev].index("token") < [e for e, _ in ev].index("answer")
+
+
+def test_a_redone_answer_tells_the_page_to_drop_the_first_draft(client, use_llm, prices):
+    login(client)
+    use_llm([GATE_PRICE, call("get_prices", commodity="tomato"), "ok"], ["Tomato will hit 3,100.", "Guntur reported 2,200 per quintal."])
+    names = [e for e, _ in events(chat(client))]
+    assert "reset" in names and names.index("reset") < names.index("answer")
+
+
+def test_token_counts_still_come_from_a_streamed_answer(client, use_llm, prices):
+    login(client)
+    use_llm([GATE_PRICE, call("get_prices", commodity="tomato"), "ok"], ["Guntur reported 2,200 per quintal."])
+    chat(client)
+    from app.models import AssistantMessage
+    with SessionLocal() as db:
+        m = db.query(AssistantMessage).filter_by(role="assistant").one()
+        assert m.tokens_in > 0 and m.tokens_out > 0

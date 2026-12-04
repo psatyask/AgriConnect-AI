@@ -152,3 +152,11 @@ test('an offer draft shows the listing, the asking price, the offer and the exac
   expect(screen.getByRole('button', { name: 'Send message' })).toBeInTheDocument()
   expect(calls.some((c) => c.url.includes('/decide'))).toBe(false)
 })
+
+test('words of the answer appear as they arrive and the checked answer replaces them', async () => {
+  mockApi({ me: ME, chat: sse([['token', { text: 'Guntur reported ' }], ['answer', { text: 'Guntur reported 2,200 per quintal.', sources: [], unverified: [] }], ['done', {}]]) })
+  page()
+  await userEvent.type(await screen.findByRole('textbox'), 'tomato price{Enter}')
+  expect(await screen.findByText('Guntur reported 2,200 per quintal.')).toBeInTheDocument()
+  expect(screen.queryByText(/^Guntur reported $/)).toBeNull()      // the draft is gone, only the checked answer remains
+})

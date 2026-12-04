@@ -19,6 +19,8 @@ export const deleteSession = (id: number) => api<void>(`/api/assistant/sessions/
 export interface StreamHandlers {
   onSession: (id: number) => void
   onTool: (t: ToolUse) => void
+  onToken: (text: string) => void   // the safe start of the answer, before it has been fully checked
+  onReset: () => void               // the first draft is being redone: drop what was shown
   onAnswer: (a: { text: string; sources: { source: string }[]; unverified: string[]; action?: ChatAction | null }) => void
   onError: (message: string) => void
 }
@@ -48,6 +50,8 @@ export async function streamChat(body: { message: string; country: string; langu
       const d = JSON.parse(data)
       if (ev === 'session') h.onSession(d.id)
       else if (ev === 'tool') h.onTool(d)
+      else if (ev === 'token') h.onToken(d.text)
+      else if (ev === 'reset') h.onReset()
       else if (ev === 'answer') h.onAnswer(d)
       else if (ev === 'error') h.onError(d.message)
     }
