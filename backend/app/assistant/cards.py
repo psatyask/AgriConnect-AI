@@ -13,6 +13,7 @@ A draft is dropped automatically if its answer holds a number that is not in the
 """
 import argparse
 import json
+import logging
 import re
 import sys
 from pathlib import Path
@@ -26,6 +27,7 @@ from ..models import KnowledgeCard, KnowledgeChunk, KnowledgeDoc
 from . import knowledge
 from .grounding import numbers_in
 
+log = logging.getLogger("assistant")
 MIN_SIMILARITY = 0.55   # shortlist floor: a card this close (cosine) is only a CANDIDATE; the small model then decides (see judge)
 MIN_QUERY_COVER = 0.6   # without embeddings: share of the asked words found in the card question...
 MIN_CARD_COVER = 0.5    # ...and share of the card question's words found in the asked words
@@ -41,13 +43,13 @@ Passage:
 {passage}"""
 
 
-JUDGE_PROMPT = """Question: {question}
+JUDGE_PROMPT = """Question A (from a farmer): {question}
 
-Reviewed card
-Q: {cq}
-A: {ca}
+Question B (a reviewed card): {cq}
+Answer on the card: {ca}
 
-Does this card fully and directly answer the question (same subject, same rule or figure)? A card about a related but different fact is NOT a match. If the card only gives an example, a case or one detail of the topic the question asks about generally, answer no.
+Would the card's answer fully answer Question A? Say yes only if A and B ask for the same fact: same subject, same rule or figure, same scope.
+Say no if the card covers a related but different fact (another period, rule, number or case), only one example or detail of what A asks in general, or only part of A.
 Reply with one word: yes or no."""
 
 
@@ -86,8 +88,10 @@ def find(db: Session, query: str) -> dict | None:
             ok = bool(q) and hit >= 2 and hit / len(q) >= MIN_QUERY_COVER and hit / len(ct) >= MIN_CARD_COVER
         if ok and score > best_score:
             best, best_score = c, score
-    for _, c in sorted(shortlist, key=lambda x: -x[0])[:2]:   # the two closest by meaning; the first one the model accepts wins
-        if judge(query, c):
+    for score, c in sorted(shortlist, key=lambda x: -x[0])[:2]:   # the two closest by meaning; the first one the model accepts wins
+        ok = judge(query, c)
+        log.info("card judge: %.2f %r -> %s", score, c.question[:70], "yes" if ok else "no")
+        if ok:
             best = c
             break
     if not best:

@@ -475,3 +475,11 @@ def test_an_invalid_draft_is_refused_with_the_reason(client, use_llm, prices):
     login(client)
     m = use_llm([GATE_LISTING, draft_call(quantity=-5), "Fixing."], ["Please give a positive quantity."])
     assert answer_of(chat(client, SELL))["action"] is None and "invalid listing" in m.fast.seen[2]
+
+
+def test_the_turn_records_what_the_library_returned(use_llm, library):
+    import agents_backend
+    models = use_llm([GATE_KNOWLEDGE, call("search_knowledge", query="36 months harvest"), "ok"], ["It is 36 months (Transitioning to Organic Production, p. 26)."])
+    with SessionLocal() as db:
+        turn = agents_backend.run_turn(db, models, "IN", "en", [], "How many months before harvest?")
+    assert turn.retrieved == ["passage: Transitioning to Organic Production, p. 26"]

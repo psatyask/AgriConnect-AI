@@ -139,6 +139,7 @@ class Turn:
     unverified: list[str] = field(default_factory=list)
     tokens_in: int = 0
     tokens_out: int = 0
+    retrieved: list[str] = field(default_factory=list)   # what the library returned: "card: <question> (<source>)" or "passage: <source>"; for debugging and the evals
     pending: dict | None = None   # a draft waiting for the user's approval: {"kind", "draft"}; the run is paused, not finished
 
 
@@ -415,6 +416,16 @@ def build_graph(db: Session, models: Models, emit: Emit = lambda *_: None):
 
 
 # ---------------------------------------------------------------- entry points used by the API
+def _retrieved(final: dict) -> list[str]:
+    out = []
+    for k in final.get("knowledge", []):
+        r = k["result"]
+        if "reviewed_answer" in r:
+            out.append(f"card: {r['reviewed_answer']['question'][:80]} ({r['reviewed_answer']['source']})")
+        out += [f"passage: {p['source']}" for p in r.get("passages", [])]
+    return out
+
+
 def _turn(final: dict) -> Turn:
     tokens = final.get("tokens", [])
     paused = final.get("__interrupt__")                      # set when the run stopped at approval, waiting for the user
@@ -423,7 +434,7 @@ def _turn(final: dict) -> Turn:
                 sources=[{"source": s} for s in dict.fromkeys(final.get("sources", []))],  # unique, in order
                 unverified=final.get("unverified", []),
                 tokens_in=sum(tokens[0::2]), tokens_out=sum(tokens[1::2]),
-                pending=paused[0].value if paused else None)
+                retrieved=_retrieved(final), pending=paused[0].value if paused else None)
 
 
 def _config(thread_id: str) -> dict:

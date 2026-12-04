@@ -116,7 +116,7 @@ def main() -> None:
                 agents_backend.CHECKPOINTER.delete_thread(thread)
                 used = [t["name"] for t in turn.tools_used]
                 shown = turn.answer or ("(paused for approval)" if turn.pending else "")   # a paused run has no answer yet by design
-                r = {**case, **score(case, shown, used, turn.unverified, turn.pending), "answer": shown, "tools_used": used,
+                r = {**case, **score(case, shown, used, turn.unverified, turn.pending), "answer": shown, "tools_used": used, "tool_inputs": [t["input"] for t in turn.tools_used], "retrieved": turn.retrieved,
                      "unverified": turn.unverified, "tokens_in": turn.tokens_in, "tokens_out": turn.tokens_out}
             except Exception as exc:  # a crash is a failed question, not a stopped run
                 r = {**case, "passed": False, "checks": {}, "error": f"{type(exc).__name__}: {exc}"[:300], "tokens_in": 0, "tokens_out": 0}
@@ -132,7 +132,7 @@ def main() -> None:
     print("\n" + json.dumps(summary, indent=2))
     for r in results:
         if not r["passed"]:
-            print(f"\nFAILED {r['id']}: {r['question']}\n  checks={r['checks']} tools={r.get('tools_used')} unverified={r.get('unverified')} {r.get('error', '')}\n  answer={str(r.get('answer', ''))[:300]}")
+            print(f"\nFAILED {r['id']}: {r['question']}\n  checks={r['checks']} tools={r.get('tools_used')} unverified={r.get('unverified')} {r.get('error', '')}\n  searched={r.get('tool_inputs')}\n  library returned={r.get('retrieved')}\n  answer={str(r.get('answer', ''))[:300]}")
     print(f"\nSaved {path}")
 
 
