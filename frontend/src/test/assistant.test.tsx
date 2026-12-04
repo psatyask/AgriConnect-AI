@@ -71,3 +71,39 @@ test('a server error is shown and the box is usable again', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent(/could not answer/)
   await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled())
 })
+
+const DRAFT = { id: 'a1', kind: 'create_listing', status: 'pending', listing_id: null, draft: { commodity: 'tomato', quantity: '500', unit: 'quintal', price: '2200', currency: 'INR', place: 'Guntur' } }
+
+test('a draft listing shows an approval card, and approving sends the decision and adds the confirmation', async () => {
+  const calls = mockApi({ me: ME, chat: sse([['answer', { text: 'I drafted this listing. Nothing is saved until you approve it.', sources: [], unverified: [], action: DRAFT }], ['done', {}]]) })
+  const base = globalThis.fetch as unknown as (u: string, i?: RequestInit) => Promise<Response>
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/api/assistant/actions/a1/decide') {
+      calls.push({ url, body: init?.body as string })
+      return { ok: true, status: 200, json: async () => ({ status: 'approved', listing_id: 'L1', answer: 'Your listing is created.', sources: [], unverified: [] }) } as Response
+    }
+    return base(url, init)
+  }))
+  page()
+  await userEvent.type(await screen.findByRole('textbox'), 'list my tomatoes{Enter}')
+  expect(await screen.findByText('Draft listing')).toBeInTheDocument()
+  expect(screen.getByText('Waiting for you')).toBeInTheDocument()
+  expect(calls.some((c) => c.url.includes('/decide'))).toBe(false)         // nothing sent until a click
+  await userEvent.click(screen.getByRole('button', { name: 'Approve listing' }))
+  expect(await screen.findByText('Your listing is created.')).toBeInTheDocument()
+  expect(screen.getByText('Approved')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Approve listing' })).toBeNull()
+  expect(JSON.parse(calls.find((c) => c.url.includes('/decide'))!.body!)).toEqual({ approved: true })
+})
+
+test('an expired draft is marked expired and the reason is shown', async () => {
+  mockApi({ me: ME, chat: sse([['answer', { text: 'Draft ready.', sources: [], unverified: [], action: DRAFT }], ['done', {}]]) })
+  const base = globalThis.fetch as unknown as (u: string, i?: RequestInit) => Promise<Response>
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) =>
+    url.includes('/decide') ? ({ ok: false, status: 410, json: async () => ({ detail: 'This draft expired. Ask the assistant again.' }) } as Response) : base(url, init)))
+  page()
+  await userEvent.type(await screen.findByRole('textbox'), 'list my tomatoes{Enter}')
+  await userEvent.click(await screen.findByRole('button', { name: 'Reject' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(/expired/)
+  expect(screen.getByText('Expired')).toBeInTheDocument()
+})

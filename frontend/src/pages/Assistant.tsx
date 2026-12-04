@@ -6,10 +6,42 @@ import { useRegion } from '../context/RegionContext'
 import { useLanguage } from '../context/LanguageContext'
 import { useAuth } from '../context/AuthContext'
 import { getDemo } from '../data/demo'
-import { assistantStatus, deleteSession, listSessions, loadSession, streamChat, type ChatMessage } from '../api/assistant'
+import { assistantStatus, decideAction, deleteSession, listSessions, loadSession, streamChat, type ChatAction, type ChatMessage } from '../api/assistant'
+import { ApiError } from '../api/client'
 import { Card, DemoBadge, EmptyRegion, btnPrimary } from '../components/ui'
 
-const TOOL_KEYS = ['list_markets', 'get_prices', 'compare_markets', 'price_history', 'get_forecast', 'get_signal', 'list_signals', 'web_search', 'weather_current', 'weather_forecast', 'search_knowledge']
+const TOOL_KEYS = ['list_markets', 'get_prices', 'compare_markets', 'price_history', 'get_forecast', 'get_signal', 'list_signals', 'web_search', 'weather_current', 'weather_forecast', 'search_knowledge', 'draft_listing']
+
+/** The approval card: the exact draft, and two buttons. Nothing is saved until Approve. */
+function DraftCard({ action, busy, onDecide }: { action: ChatAction; busy: boolean; onDecide: (approved: boolean) => void }) {
+  const { t } = useTranslation()
+  const d = action.draft
+  const unit = t(`units.${d.unit}`, { defaultValue: d.unit })
+  const rows: [string, string][] = [
+    [t('assistant.draft.crop'), d.commodity], [t('assistant.draft.quantity'), `${Number(d.quantity).toLocaleString()} ${unit}`],
+    [t('assistant.draft.price'), `${Number(d.price).toLocaleString()} ${d.currency} / ${unit}`], [t('assistant.draft.place'), d.place || '-'],
+  ]
+  return (
+    <div className="mt-3 rounded-xl border p-3" style={{ borderColor: 'var(--border)' }} aria-label={t('assistant.draft.title')}>
+      <div className="mb-2 flex items-center justify-between">
+        <span className="font-medium">{t('assistant.draft.title')}</span>
+        <span className="rounded-full border px-2 py-0.5 text-xs" style={{ borderColor: 'var(--border)' }}>{t(`assistant.draft.${action.status}`)}</span>
+      </div>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+        {rows.map(([k, v]) => <div key={k} className="contents"><dt style={{ color: 'var(--muted)' }}>{k}</dt><dd className="text-right">{v}</dd></div>)}
+      </dl>
+      {action.status === 'pending' && (
+        <>
+          <p className="mt-2 text-xs" style={{ color: 'var(--muted)' }}>{t('assistant.draft.note')}</p>
+          <div className="mt-3 flex gap-2">
+            <button type="button" className={btnPrimary} disabled={busy} onClick={() => onDecide(true)}>{t('assistant.draft.approve')}</button>
+            <button type="button" className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: 'var(--border)' }} disabled={busy} onClick={() => onDecide(false)}>{t('assistant.draft.reject')}</button>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
 
 export function Assistant() {
   const { t } = useTranslation()
@@ -39,7 +71,7 @@ export function Assistant() {
     await streamChat({ message: m, country: region.code, language: language.code, session_id: sid }, {
       onSession: setSid,
       onTool: (tool) => setLive((x) => [...x, tool.name]),
-      onAnswer: (a) => setMsgs((x) => [...x, { role: 'assistant', content: a.text, sources: a.sources, unverified: a.unverified }]),
+      onAnswer: (a) => setMsgs((x) => [...x, { role: 'assistant', content: a.text, sources: a.sources, unverified: a.unverified, action: a.action }]),
       onError: setError,
     }).catch(() => setError(t('assistant.failed')))
     setBusy(false); setLive([])
@@ -48,6 +80,22 @@ export function Assistant() {
 
   const open = async (id: number) => { const s = await loadSession(id); setSid(id); setMsgs(s.messages); setError('') }
   const remove = async (id: number) => { await deleteSession(id); if (id === sid) reset(); qc.invalidateQueries({ queryKey: ['assistant-sessions'] }) }
+  const [deciding, setDeciding] = useState('')
+  /** Approve or reject a draft. The server writes only on approve; the answer it sends back is added to the chat. */
+  const decide = async (actionId: string, approved: boolean) => {
+    setDeciding(actionId); setError('')
+    const mark = (status: ChatAction['status'], listing_id: string | null = null) =>
+      setMsgs((x) => x.map((m) => (m.action?.id === actionId ? { ...m, action: { ...m.action, status, listing_id } } : m)))
+    try {
+      const r = await decideAction(actionId, approved)
+      mark(r.status, r.listing_id)
+      setMsgs((x) => [...x, { role: 'assistant', content: r.answer, sources: r.sources, unverified: r.unverified }])
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 410) mark('expired')
+      setError(e instanceof ApiError ? e.message : t('assistant.failed'))
+    }
+    setDeciding('')
+  }
   const toolLabel = (n: string) => (TOOL_KEYS.includes(n) ? t(`assistant.tool.${n}`) : n)
 
   const body = loading ? null : !user ? (
@@ -72,6 +120,7 @@ export function Assistant() {
         ) : (
           <div key={i} className="max-w-[90%] rounded-2xl p-4 text-sm" style={{ background: 'var(--bg)' }}>
             <p className="whitespace-pre-wrap">{m.content}</p>
+            {m.action && <DraftCard action={m.action} busy={deciding === m.action.id} onDecide={(ok) => decide(m.action!.id, ok)} />}
             {m.unverified && m.unverified.length > 0 && (
               <p role="alert" className="mt-2 text-xs" style={{ color: 'var(--down)' }}>{t('assistant.unverified', { figures: m.unverified.join(', ') })}</p>
             )}

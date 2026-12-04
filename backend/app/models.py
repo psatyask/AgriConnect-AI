@@ -236,3 +236,21 @@ class KnowledgeCard(Base):
     status: Mapped[str] = mapped_column(String(10), default="draft", index=True)  # draft | approved | rejected
     embedding: Mapped[list | None] = mapped_column(JSON, nullable=True)  # of the question; filled on approval when a key exists
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AssistantAction(Base):
+    """Something the assistant prepared that changes data (a draft listing). Nothing is written until the user approves it.
+    The status moves pending -> approved or rejected (or expired if the server forgot the paused run), and only once."""
+
+    __tablename__ = "assistant_actions"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)  # also the id of the paused graph run
+    session_id: Mapped[int] = mapped_column(ForeignKey("assistant_sessions.id", ondelete="CASCADE"), index=True)
+    message_id: Mapped[int | None] = mapped_column(ForeignKey("assistant_messages.id", ondelete="SET NULL"), nullable=True, index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(30))                 # create_listing
+    draft: Mapped[dict] = mapped_column(JSON)                     # exactly what will be written if approved
+    status: Mapped[str] = mapped_column(String(10), default="pending", index=True)  # pending | approved | rejected | expired
+    result_id: Mapped[str | None] = mapped_column(String(40), nullable=True)        # the listing id once created
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

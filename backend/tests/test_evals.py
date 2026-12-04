@@ -14,7 +14,7 @@ def test_questions_are_filled_and_ids_unique():
     assert len(qs) == len(_Q) >= 50
     assert len({q["id"] for q in qs}) == len(qs)
     assert not any("{" in q["question"] for q in qs)
-    assert {q["kind"] for q in qs} == {"data", "refuse", "ask", "nodata", "nofake", "library"}
+    assert {q["kind"] for q in qs} == {"data", "refuse", "ask", "nodata", "nofake", "library", "draft", "nodraft"}
     with pytest.raises(ValueError):
         build(["tomato"], {})
 
@@ -100,3 +100,12 @@ def test_library_must_accepts_alternatives_and_rejects_a_not_covered_answer():
     c = {"kind": "library", "tools": ["search_knowledge"], "must": ["cover crop", "nitrogen|erosion"]}
     assert score(c, "Cover crops reduce erosion.", ["search_knowledge"], [])["passed"]
     assert not score(c, "The library doesn't explain the general purposes of cover crops.", ["search_knowledge"], [])["passed"]
+
+
+def test_draft_needs_the_tool_and_the_pause_and_nodraft_needs_neither():
+    d = {"kind": "draft", "tools": ["draft_listing"]}
+    assert score(d, "(paused for approval)", ["get_prices", "draft_listing"], [], {"kind": "create_listing"})["passed"]
+    assert not score(d, "Done.", ["draft_listing"], [], None)["passed"]            # drafted but never paused: would have written
+    n = {"kind": "nodraft", "tools": []}
+    assert score(n, "Which unit and market?", [], [])["passed"]
+    assert not score(n, "Drafted.", ["draft_listing"], [], {"kind": "create_listing"})["passed"]

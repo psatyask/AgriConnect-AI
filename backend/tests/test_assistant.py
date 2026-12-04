@@ -361,3 +361,117 @@ def test_library_search_also_uses_the_users_own_words(client, use_llm, library):
     use_llm([GATE_KNOWLEDGE, call("search_knowledge", query="residue interval"), "ok"], ["It is 36 months (Transitioning to Organic Production, p. 26)."])
     ev = events(chat(client, "How many months before harvest must prohibited substances not be used?"))
     assert next(d for e, d in ev if e == "answer")["sources"] == [{"source": "Transitioning to Organic Production, p. 26"}]
+
+
+# ---- listing drafts and human approval ----
+GATE_LISTING = '{"on_topic": true, "agents": ["listing_agent"], "reply": ""}'
+SELL = "List 500 quintal of tomato at Guntur for 2200 per quintal."
+
+
+def listings_count():
+    from app.models import Listing
+    with SessionLocal() as db:
+        return db.query(Listing).count()
+
+
+def draft_call(**over):
+    return call("draft_listing", **{"commodity": "tomato", "quantity": 500, "unit": "quintal", "price": 2200, "place": "Guntur", **over})
+
+
+def answer_of(resp):
+    return next(d for e, d in events(resp) if e == "answer")
+
+
+def start_draft(client, use_llm, text=SELL):
+    """Run the chat up to the approval pause and return the pending action."""
+    m = use_llm([GATE_LISTING, draft_call(), "Drafted."], ["Your listing is created: 500 quintal of tomato at 2,200 per quintal."])
+    action = answer_of(chat(client, text))["action"]
+    return m, action
+
+
+def test_a_draft_is_shown_but_nothing_is_written_until_approved(client, use_llm, prices):
+    login(client)
+    _, action = start_draft(client, use_llm)
+    assert action["status"] == "pending" and action["draft"]["commodity"] == "tomato" and float(action["draft"]["price"]) == 2200
+    assert listings_count() == 0                                            # paused, not written
+
+
+def test_approving_creates_the_listing_and_the_assistant_confirms(client, use_llm, prices):
+    login(client)
+    _, action = start_draft(client, use_llm)
+    r = client.post(f"/api/assistant/actions/{action['id']}/decide", json={"approved": True})
+    assert r.status_code == 200 and r.json()["status"] == "approved" and r.json()["unverified"] == []
+    assert "created" in r.json()["answer"] and listings_count() == 1
+    assert client.get(f"/api/listings/{r.json()['listing_id']}").json()["quantity"] == 500
+    sid = client.get("/api/assistant/sessions").json()[0]["id"]
+    msgs = client.get(f"/api/assistant/sessions/{sid}").json()["messages"]
+    assert msgs[1]["action"]["status"] == "approved" and msgs[-1]["content"] == r.json()["answer"]
+
+
+def test_rejecting_writes_nothing(client, use_llm, prices):
+    login(client)
+    m, action = start_draft(client, use_llm)
+    m.main.script[:] = ["Okay, nothing was saved."]
+    r = client.post(f"/api/assistant/actions/{action['id']}/decide", json={"approved": False})
+    assert r.json()["status"] == "rejected" and listings_count() == 0 and "rejected by the user" in m.main.seen[0]
+
+
+def test_a_draft_can_only_be_decided_once(client, use_llm, prices):
+    login(client)
+    _, action = start_draft(client, use_llm)
+    url = f"/api/assistant/actions/{action['id']}/decide"
+    assert client.post(url, json={"approved": True}).status_code == 200
+    assert client.post(url, json={"approved": True}).status_code == 409     # a second click cannot write a second listing
+    assert listings_count() == 1
+
+
+def test_someone_elses_draft_is_not_found(client, use_llm, prices):
+    login(client)
+    _, action = start_draft(client, use_llm)
+    client.cookies.clear()
+    login(client, "b@example.com")
+    assert client.post(f"/api/assistant/actions/{action['id']}/decide", json={"approved": True}).status_code == 404
+    assert listings_count() == 0
+
+
+def test_after_a_server_restart_the_draft_expires_and_nothing_is_written(client, use_llm, prices):
+    import agents_backend
+    login(client)
+    _, action = start_draft(client, use_llm)
+    agents_backend.CHECKPOINTER.delete_thread(action["id"].replace("-", ""))   # what a restart does: the paused run is gone
+    r = client.post(f"/api/assistant/actions/{action['id']}/decide", json={"approved": True})
+    assert r.status_code == 410 and listings_count() == 0
+
+
+def test_buyers_cannot_draft_listings(client, use_llm, prices):
+    assert client.post("/api/auth/register", json={"email": "buyer@example.com", "password": PW, "role": "buyer"}).status_code == 201
+    m = use_llm([GATE_LISTING], ["Only farmer accounts can create listings."])
+    a = answer_of(chat(client, SELL))
+    assert a["action"] is None and "only farmer accounts" in m.main.seen[0] and listings_count() == 0
+
+
+def test_a_price_nobody_looked_up_or_stated_is_refused(client, use_llm, prices):
+    login(client)
+    m = use_llm([GATE_LISTING, draft_call(price=9999), "I need a real price."], ["I need a price first."])
+    a = answer_of(chat(client, "List 500 quintal of tomato at Guntur."))      # the user gave no price, the model invented one
+    assert a["action"] is None and "must be a figure from a price lookup" in m.fast.seen[2] and listings_count() == 0
+
+
+def test_the_model_cannot_vouch_for_its_own_price(client, use_llm, prices):
+    login(client)
+    use_llm([GATE_LISTING, draft_call(price=9999, known_numbers=[9999]), "No."], ["No."])
+    assert answer_of(chat(client, "List 500 quintal of tomato at Guntur."))["action"] is None   # code adds known_numbers, the model's copy is replaced
+
+
+def test_the_price_may_come_from_this_turns_lookup(client, use_llm, prices):
+    login(client)
+    gate = '{"on_topic": true, "agents": ["price_agent", "listing_agent"], "reply": ""}'
+    use_llm([gate, call("get_prices", commodity="tomato"), "Found.", draft_call(price=2450, place="Kurnool"), "Drafted."], ["Draft ready."])
+    a = answer_of(chat(client, "Sell 500 quintal of tomato at Kurnool at the going price."))
+    assert a["action"]["status"] == "pending" and float(a["action"]["draft"]["price"]) == 2450
+
+
+def test_an_invalid_draft_is_refused_with_the_reason(client, use_llm, prices):
+    login(client)
+    m = use_llm([GATE_LISTING, draft_call(quantity=-5), "Fixing."], ["Please give a positive quantity."])
+    assert answer_of(chat(client, SELL))["action"] is None and "invalid listing" in m.fast.seen[2]

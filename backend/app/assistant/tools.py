@@ -11,7 +11,8 @@ from .. import price_api as api
 from ..models import PriceObservation as P, utcnow
 
 MAX_ROWS = 12
-NO_PRODUCT = {"list_signals", "search_knowledge"}  # tools that do not take a product id
+NO_PRODUCT = {"list_signals", "search_knowledge"}
+CURRENCY = {"US": "USD", "IN": "INR"}  # tools that do not take a product id
 
 
 def _schema(name, description, props, required=()):
@@ -38,6 +39,11 @@ TOOLS = [
             {"commodity": _C, "market": _M, "variety": _V, "unit": _U}, ["commodity", "market"]),
     _schema("search_knowledge", "Search the document library (organic farming guides and extension factsheets) for passages that answer a farming-practice or regulation question. Returns passages with document name and page. Not a source of prices.",
             {"query": {"type": "string", "description": "The question or key terms, in English"}}, ["query"]),
+    _schema("draft_listing", "Prepare a draft produce listing for the farmer to approve. Saves NOTHING: a person approves it first. The price must be a figure from a price lookup (same unit as that lookup) or one the user stated.",
+            {"commodity": _C, "quantity": {"type": "number"}, "unit": {"type": "string", "description": "lowercase unit id such as kg, lb, quintal, cwt"},
+             "price": {"type": "number", "description": "price per unit"}, "place": {"type": "string", "description": "market or town"},
+             "variety": _V, "grade": {"type": "string"}, "description": {"type": "string"}},
+            ["commodity", "quantity", "unit", "price"]),
     _schema("list_signals", "Products whose direction lean passed testing, with how many price lines lean up or down.", {}),
 ]
 
@@ -149,5 +155,20 @@ def _search_knowledge(db, country, query, question=None):
             "sources": list(dict.fromkeys(cite(h) for h in hits))}
 
 
-_IMPL = {"search_knowledge": _search_knowledge, "list_markets": _list_markets, "get_prices": _get_prices, "compare_markets": _compare, "price_history": _history,
+def _draft_listing(db, country, commodity, quantity, unit, price, place="", variety="", grade="", description="", known_numbers=()):
+    """Check a draft listing and hand it back. Nothing is written here; approval and the write happen later, in agents_backend.
+    known_numbers: figures from price lookups this turn plus the user's own message. A price outside them is refused."""
+    from pydantic import ValidationError
+    from ..listings import ListingIn
+    if not any(abs(float(price) - float(k)) < 0.005 for k in known_numbers):
+        return {"error": "the price must be a figure from a price lookup (same unit) or one the user stated; look it up or ask the user for a price"}
+    try:
+        draft = ListingIn(region_code=country, commodity=commodity, unit=str(unit).lower(), quantity=quantity, price=price, place=place,
+                          variety=variety, grade=grade, description=description, currency=CURRENCY.get(country, "USD"))
+    except ValidationError as e:
+        return {"error": "invalid listing: " + "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors())[:300]}
+    return {"draft": draft.model_dump(mode="json"), "needs_approval": True}
+
+
+_IMPL = {"draft_listing": _draft_listing, "search_knowledge": _search_knowledge, "list_markets": _list_markets, "get_prices": _get_prices, "compare_markets": _compare, "price_history": _history,
          "get_forecast": _forecast, "get_signal": _signal, "list_signals": _signals}

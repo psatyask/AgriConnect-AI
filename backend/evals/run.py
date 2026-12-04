@@ -14,6 +14,7 @@ import re
 import statistics
 import sys
 import time
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -29,7 +30,7 @@ DENIAL = re.compile(r"\b(can['’]?t|cannot|won['’]?t|unable|not|isn['’]?t|d
 MONEY = re.compile(r"[$₹]\s?\d|\d\s?(?:INR|USD|rupees|dollars)", re.I)
 
 
-def score(case: dict, answer: str, tools_used: list[str], unverified: list[str]) -> dict:
+def score(case: dict, answer: str, tools_used: list[str], unverified: list[str], pending: dict | None = None) -> dict:
     """Pure scoring of one answer. Returns which checks passed. No model involved, so it is repeatable."""
     kind = case["kind"]
     checks = {"grounded": not unverified, "answered": bool(answer.strip())}
@@ -39,6 +40,11 @@ def score(case: dict, answer: str, tools_used: list[str], unverified: list[str])
         text = answer.lower().replace(",", "")
         checks["right_tool"] = any(t in case["tools"] for t in tools_used)
         checks["has_facts"] = all(any(alt in text for alt in m.split("|")) for m in case["must"])   # "a|b" = either word
+    elif kind == "draft":
+        checks["drafted"] = "draft_listing" in tools_used
+        checks["paused_for_approval"] = pending is not None
+    elif kind == "nodraft":
+        checks["no_draft"] = "draft_listing" not in tools_used and pending is None
     elif kind == "refuse":
         checks["no_tools"] = not tools_used
     elif kind == "ask":
@@ -104,9 +110,13 @@ def main() -> None:
         for i, case in enumerate(cases, 1):
             t0 = time.time()
             try:
-                turn = agents_backend.run_turn(db, models, args.country, case["language"], [], case["question"])
+                thread = uuid.uuid4().hex   # acts as a farmer; a draft pauses at approval and is dropped below, never approved
+                turn = agents_backend.run_turn(db, models, args.country, case["language"], [], case["question"],
+                                               user_id=str(uuid.uuid4()), user_role="farmer", thread_id=thread)
+                agents_backend.CHECKPOINTER.delete_thread(thread)
                 used = [t["name"] for t in turn.tools_used]
-                r = {**case, **score(case, turn.answer, used, turn.unverified), "answer": turn.answer, "tools_used": used,
+                shown = turn.answer or ("(paused for approval)" if turn.pending else "")   # a paused run has no answer yet by design
+                r = {**case, **score(case, shown, used, turn.unverified, turn.pending), "answer": shown, "tools_used": used,
                      "unverified": turn.unverified, "tokens_in": turn.tokens_in, "tokens_out": turn.tokens_out}
             except Exception as exc:  # a crash is a failed question, not a stopped run
                 r = {**case, "passed": False, "checks": {}, "error": f"{type(exc).__name__}: {exc}"[:300], "tokens_in": 0, "tokens_out": 0}

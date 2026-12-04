@@ -363,7 +363,8 @@ const hi: Messages = {
     sources: 'स्रोत',
     limits: 'उत्तर केवल दर्ज भावों से आते हैं। ये सलाह या बिक्री भाव की गारंटी नहीं हैं।',
     delete: 'चैट {{title}} हटाएँ',
-    tool: {list_markets: 'मंडियाँ देख रहा है', get_prices: 'भाव पढ़ रहा है', compare_markets: 'मंडियों की तुलना', price_history: 'भाव का इतिहास पढ़ रहा है', get_forecast: 'पूर्वानुमान जाँच रहा है', get_signal: 'दिशा का रुझान जाँच रहा है', list_signals: 'दिशा के रुझान देख रहा है', web_search: 'वेब पर खोज रहा है', weather_current: 'मौसम देख रहा है', search_knowledge: 'गाइड में खोज रहा है', weather_forecast: 'मौसम का पूर्वानुमान देख रहा है'},
+    draft: {title: 'ड्राफ्ट लिस्टिंग', crop: 'फसल', quantity: 'मात्रा', price: 'भाव', place: 'मंडी या जगह', note: 'आपके मंज़ूर करने तक कुछ भी सेव नहीं होता।', approve: 'लिस्टिंग मंज़ूर करें', reject: 'अस्वीकार करें', pending: 'आपके जवाब का इंतज़ार', approved: 'मंज़ूर', rejected: 'अस्वीकृत', expired: 'समय समाप्त'},
+    tool: {list_markets: 'मंडियाँ देख रहा है', get_prices: 'भाव पढ़ रहा है', compare_markets: 'मंडियों की तुलना', price_history: 'भाव का इतिहास पढ़ रहा है', get_forecast: 'पूर्वानुमान जाँच रहा है', get_signal: 'दिशा का रुझान जाँच रहा है', list_signals: 'दिशा के रुझान देख रहा है', web_search: 'वेब पर खोज रहा है', weather_current: 'मौसम देख रहा है', draft_listing: 'ड्राफ्ट लिस्टिंग बना रहा है', search_knowledge: 'गाइड में खोज रहा है', weather_forecast: 'मौसम का पूर्वानुमान देख रहा है'},
   },
   units: {
     kg: 'किग्रा',

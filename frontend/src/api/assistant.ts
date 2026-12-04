@@ -1,18 +1,24 @@
 import { api } from './client'
 
 export interface ToolUse { name: string; input: Record<string, unknown> }
-export interface ChatMessage { role: 'user' | 'assistant'; content: string; tools?: ToolUse[] | null; sources?: { source: string }[] | null; unverified?: string[] | null }
+export interface ListingDraft { commodity: string; quantity: string | number; unit: string; price: string | number; currency: string; place: string; variety?: string }
+/** A draft the assistant prepared. Nothing is saved until the user approves it. */
+export interface ChatAction { id: string; kind: string; status: 'pending' | 'approved' | 'rejected' | 'expired'; draft: ListingDraft; listing_id: string | null }
+export interface ChatMessage { role: 'user' | 'assistant'; content: string; tools?: ToolUse[] | null; sources?: { source: string }[] | null; unverified?: string[] | null; action?: ChatAction | null }
 export interface SessionRow { id: number; title: string; country: string; updated_at: string }
 
 export const assistantStatus = () => api<{ configured: boolean; daily_limit: number }>('/api/assistant/status')
 export const listSessions = () => api<SessionRow[]>('/api/assistant/sessions')
 export const loadSession = (id: number) => api<{ id: number; title: string; messages: ChatMessage[] }>(`/api/assistant/sessions/${id}`)
+export const decideAction = (id: string, approved: boolean) =>
+  api<{ status: 'approved' | 'rejected'; listing_id: string | null; answer: string; sources: { source: string }[]; unverified: string[] }>(
+    `/api/assistant/actions/${id}/decide`, { method: 'POST', body: JSON.stringify({ approved }) })
 export const deleteSession = (id: number) => api<void>(`/api/assistant/sessions/${id}`, { method: 'DELETE' })
 
 export interface StreamHandlers {
   onSession: (id: number) => void
   onTool: (t: ToolUse) => void
-  onAnswer: (a: { text: string; sources: { source: string }[]; unverified: string[] }) => void
+  onAnswer: (a: { text: string; sources: { source: string }[]; unverified: string[]; action?: ChatAction | null }) => void
   onError: (message: string) => void
 }
 
