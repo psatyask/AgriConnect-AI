@@ -314,25 +314,53 @@ def _read_json(raw: str) -> dict:
     return json.loads(raw[raw.index("{"): raw.rindex("}") + 1])
 
 
+def _flatten(out: Any) -> str:
+    """Whatever the MCP client hands back (text, content blocks, a (content, artifact) pair, a dict) as one plain string."""
+    if isinstance(out, str):
+        return out
+    if isinstance(out, dict):
+        return out.get("text") if isinstance(out.get("text"), str) else json.dumps(out, default=str)
+    if isinstance(out, (list, tuple)):
+        return "\n".join(_flatten(x) for x in out)
+    return str(out)
+
+
+def _clean_link(title: str, url: str) -> dict:
+    """A readable title (Tavily sometimes sends the address as the title, tracking tail included) and an address without tracking parameters."""
+    from urllib.parse import parse_qsl, urlencode, urlparse
+    u = urlparse(url.rstrip(".,;"))
+    query = urlencode([(k, v) for k, v in parse_qsl(u.query) if k != "srsltid" and not k.startswith("utm_")])
+    clean = u._replace(query=query, fragment="").geturl()
+    site = u.netloc.removeprefix("www.")
+    return {"title": (site if title.startswith(("http://", "https://")) or not title.strip() else title.strip())[:120], "url": clean}
+
+
 def _web_links(out: Any) -> list[dict]:
-    """Pull (title, url) pairs out of a web search result so the reader can open the pages. Handles Tavily's JSON and its plain-text format;
-    only http(s) links are kept."""
+    """Pull (title, url) pairs out of a web search result so the reader can open the pages. Tavily's MCP server sends one text block of JSON
+    with a "results" list; the plain-text "Title: ... URL: ..." format and (as a last resort) any bare http(s) address also work.
+    Only http(s) links are kept."""
     import re
-    if isinstance(out, list):                               # content blocks: [{"type": "text", "text": "..."}]
-        out = "\n".join(b.get("text", "") if isinstance(b, dict) else str(b) for b in out)
+    text = _flatten(out)
     links: list[dict] = []
     try:
-        data = json.loads(out) if isinstance(out, str) else out
+        data = json.loads(text)                                # the normal case: parse the JSON as it is
         for r in (data.get("results", []) if isinstance(data, dict) else []):
-            links.append({"title": str(r.get("title") or r.get("url", "")), "url": str(r.get("url", ""))})
+            links.append({"title": str(r.get("title") or ""), "url": str(r.get("url", ""))})
     except ValueError:
-        for m in re.finditer(r"Title:\s*(.+?)\s*\n\s*URL:\s*(\S+)", str(out)):
+        text = text.replace("\\n", "\n")                       # a printed list shows newlines as the two characters \ and n
+        for m in re.finditer(r"Title:\s*(.+?)\s*\n\s*URL:\s*(https?://[^\s\"'<>\\]+)", text):
             links.append({"title": m.group(1), "url": m.group(2)})
+        if not links:
+            links = [{"title": "", "url": u} for u in re.findall(r"https?://[^\s\"'<>\\)\]]+", text)]
     seen, keep = set(), []
     for link in links:
-        if link["url"].startswith(("http://", "https://")) and link["url"] not in seen:
-            seen.add(link["url"])
-            keep.append({"title": link["title"][:120], "url": link["url"]})
+        if link["url"].startswith(("http://", "https://")):
+            c = _clean_link(link["title"], link["url"])
+            if c["url"] not in seen:
+                seen.add(c["url"])
+                keep.append(c)
+    if not keep:
+        logging.getLogger("assistant").warning("web search returned no links; raw result starts: %r", text[:300])   # so the format can be checked
     return keep[:5]
 
 

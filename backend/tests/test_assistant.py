@@ -667,3 +667,23 @@ def test_the_answer_carries_the_pages_the_web_search_found(client, use_llm, libr
     use_llm([GATE_RESEARCH, call("web_search", query="organic farming"), "ok"], ["From the web: organic farming avoids synthetic inputs."])
     answer = next(d for e, d in events(chat(client, "news on organic farming")) if e == "answer")
     assert {"source": "Organic guide", "url": "https://example.org/a"} in answer["sources"]
+
+
+def test_web_links_survive_escaped_newlines_tuples_and_unknown_formats():
+    import agents_backend as a
+    printed = "[{'type': 'text', 'text': 'Detailed Results:\\n\\nTitle: Farm costs\\nURL: https://example.org/costs\\nContent: x'}]"
+    assert a._web_links(printed) == [{"title": "Farm costs", "url": "https://example.org/costs"}]
+    pair = ([{"type": "text", "text": "Title: Soil\nURL: https://example.org/soil\nContent: y"}], None)
+    assert a._web_links(pair) == [{"title": "Soil", "url": "https://example.org/soil"}]
+    assert a._web_links("see https://www.example.org/page. and (https://other.org/x)") == [
+        {"title": "example.org", "url": "https://www.example.org/page"},
+        {"title": "other.org", "url": "https://other.org/x"}]
+
+
+def test_tavilys_real_result_shape_gives_site_names_and_clean_links():
+    import agents_backend as a
+    body = ('{"query":"q","answer":null,"results":[{"url":"https://finmodelslab.com/blogs/startup-costs/organic-farm?srsltid=AfmBOop2","title":"https://finmodelslab.com/blogs/startup-costs/organic-farm?srsltid=AfmBOop2",'
+            '"score":0.8,"content":"Image 17: Icon\\n### Startup Cost Insights\\n  Initial Investment"},{"url":"https://www.example.org/a?utm_source=x&id=7","title":"A real title","score":0.5,"content":"x"}]}')
+    got = a._web_links([{"type": "text", "text": body}])      # the exact shape the MCP client returned: a list with one text block
+    assert got == [{"title": "finmodelslab.com", "url": "https://finmodelslab.com/blogs/startup-costs/organic-farm"},
+                   {"title": "A real title", "url": "https://www.example.org/a?id=7"}]
