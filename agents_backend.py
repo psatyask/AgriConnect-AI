@@ -141,6 +141,9 @@ Return strict JSON only:
 - If the question is about ONE product's price, history or forecast but no product is named in this message or the earlier chat
   (for example "Is it cheaper somewhere else?" or "Will it go up?"), do NOT guess one: use agents [] and put one short question
   in "reply" asking which product, in {language}.
+- Past or present questions about a product ("Has kiwifruit gone up this week?", "How did it move?") are history: price_agent.
+  Only questions about the FUTURE ("Will it go up?", "forecast for tomato") go to forecast_agent.
+- Weather questions for a place ("forecast for Yuma, Arizona", "will it rain in Salinas") need no product: research_agent.
 - Questions that list things need no product, so pick the agent: "Which products have a direction lean?" -> forecast_agent,
   "Which markets report prices?" -> price_agent.
 
