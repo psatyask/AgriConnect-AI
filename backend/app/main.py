@@ -10,6 +10,7 @@ from .auth import router as auth_router
 from .listings import router as listings_router
 from .price_api import router as prices_router
 from .assistant.api import router as assistant_router
+from .news import router as news_router
 from .config import ROOT, settings
 from .prices import refresh
 
@@ -41,6 +42,7 @@ app.include_router(auth_router)
 app.include_router(listings_router)
 app.include_router(prices_router)
 app.include_router(assistant_router)
+app.include_router(news_router)
 
 
 @app.get("/api/health")
