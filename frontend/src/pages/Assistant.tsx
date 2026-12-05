@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { ArrowUp, BarChart3, BookOpen, Check, CloudSun, Copy, ListChecks, Sprout, Store, Trash2, TrendingUp } from 'lucide-react'
+import { ArrowUp, BarChart3, BookOpen, Check, CloudSun, Copy, History, ListChecks, Sprout, Store, Trash2, TrendingUp, X } from 'lucide-react'
 import { useRegion } from '../context/RegionContext'
 import { useLanguage } from '../context/LanguageContext'
 import { useAuth } from '../context/AuthContext'
@@ -18,7 +18,7 @@ const line = { borderColor: 'var(--border)' }
 /** The assistant's face: a small leaf on forest green. */
 function Avatar({ pulse = false }: { pulse?: boolean }) {
   return (
-    <span aria-hidden className={`flex size-8 shrink-0 items-center justify-center rounded-full ${pulse ? 'animate-pulse' : ''}`} style={{ background: 'var(--forest-surface)' }}>
+    <span aria-hidden className={`flex size-7 shrink-0 items-center justify-center rounded-full sm:size-8 ${pulse ? 'animate-pulse' : ''}`} style={{ background: 'var(--forest-surface)' }}>
       <Sprout size={17} color="#84cc16" />
     </span>
   )
@@ -77,11 +77,12 @@ export function Assistant() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [text, setText] = useState('')
+  const [listOpen, setListOpen] = useState(false)   // phones: the chat list is a panel over the chat, not a block below it
   const [copied, setCopied] = useState(-1)
   const end = useRef<HTMLDivElement>(null)
   useEffect(() => { end.current?.scrollIntoView?.({ block: 'end' }) }, [msgs, live])
 
-  const reset = () => { setSid(null); setMsgs([]); setError(''); setLive([]) }
+  const reset = () => { setSid(null); setMsgs([]); setError(''); setLive([]); setListOpen(false) }
   useEffect(reset, [region.code])
 
   const send = useCallback(async (message: string) => {
@@ -101,7 +102,7 @@ export function Assistant() {
     qc.invalidateQueries({ queryKey: ['assistant-sessions'] })
   }, [busy, region.code, language.code, sid, qc, t])
 
-  const open = async (id: number) => { const s = await loadSession(id); setSid(id); setMsgs(s.messages); setError('') }
+  const open = async (id: number) => { const s = await loadSession(id); setSid(id); setMsgs(s.messages); setError(''); setListOpen(false) }
   const remove = async (id: number) => { await deleteSession(id); if (id === sid) reset(); qc.invalidateQueries({ queryKey: ['assistant-sessions'] }) }
   const [deciding, setDeciding] = useState('')
   /** Approve or reject a draft. The server writes only on approve; the answer it sends back is added to the chat. */
@@ -136,26 +137,27 @@ export function Assistant() {
     <p className="m-6 rounded-xl border p-4 text-sm" style={line}>{t('assistant.notConfigured')}</p>
   ) : (
     <>
-      <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6" aria-live="polite">
+      <div className="flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-5" aria-live="polite">
         <div className="mx-auto flex min-h-full max-w-3xl flex-col gap-5">
           {msgs.length === 0 && (
             <div className="my-auto py-4">
-              <h2 className="font-display text-2xl font-extrabold sm:text-3xl">{firstName ? t('assistant.greeting', { name: firstName }) : t('assistant.greetingAnon')}</h2>
-              <div className="mt-6 grid gap-3 sm:grid-cols-2">
+              <h2 className="font-display text-xl font-extrabold sm:text-3xl">{firstName ? t('assistant.greeting', { name: firstName }) : t('assistant.greetingAnon')}</h2>
+              <div className="mt-4 grid gap-2.5 sm:mt-6 sm:grid-cols-2 sm:gap-3">
                 {prompts.map(([Icon, label, q]) => (
                   <button key={label} type="button" onClick={() => send(q)}
-                    className="group flex min-h-24 items-start gap-3 rounded-xl border p-4 text-left transition-colors hover:border-brand hover:bg-brand/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime" style={line}>
+                    className="group flex items-start gap-3 rounded-xl border p-3 text-left sm:min-h-24 sm:p-4 transition-colors hover:border-brand hover:bg-brand/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime" style={line}>
                     <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand/10" style={{ color: 'var(--link)' }}><Icon size={18} aria-hidden /></span>
                     <span><span className="block text-xs font-semibold" style={{ color: 'var(--muted)' }}>{label}</span><span className="mt-0.5 block text-sm font-medium">{q}</span></span>
                   </button>
                 ))}
               </div>
+              <p className="mt-4 text-xs sm:hidden" style={{ color: 'var(--muted)' }}>{t('assistant.limits')}</p>
             </div>
           )}
           {msgs.map((m, i) => m.role === 'user' ? (
-            <div key={i} className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md px-4 py-2.5 text-[15px] text-white" style={{ background: 'var(--forest-surface)' }}>{m.content}</div>
+            <div key={i} className="ml-auto w-fit max-w-[88%] whitespace-pre-wrap rounded-2xl rounded-br-md px-3.5 py-2.5 text-[15px] sm:max-w-[85%] sm:px-4 text-white" style={{ background: 'var(--forest-surface)' }}>{m.content}</div>
           ) : (
-            <div key={i} className="flex gap-3">
+            <div key={i} className="flex gap-2.5 sm:gap-3">
               <Avatar />
               <div className="min-w-0 flex-1">
                 <Markdown text={m.content} />
@@ -181,7 +183,7 @@ export function Assistant() {
             </div>
           ))}
           {busy && (
-            <div className="flex gap-3" role="status">
+            <div className="flex gap-2.5 sm:gap-3" role="status">
               <Avatar pulse />
               <div className="pt-1.5">
                 <div className="mb-2 flex flex-wrap gap-1.5">
@@ -196,50 +198,61 @@ export function Assistant() {
           <div ref={end} />
         </div>
       </div>
-      <div className="border-t px-4 pb-3 pt-3 sm:px-6" style={line}>
+      <div className="border-t px-3 pb-3 pt-2.5 sm:px-6 sm:pt-3" style={line}>
         <form className="mx-auto flex max-w-3xl items-center gap-2 rounded-2xl border py-1.5 pl-4 pr-1.5 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/20" style={{ ...line, background: 'var(--bg)' }}
           onSubmit={(e) => { e.preventDefault(); void send(text) }}>
           <input value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} disabled={busy}
-            className="min-h-10 flex-1 bg-transparent text-[15px] outline-none"
+            className="min-h-10 min-w-0 flex-1 text-ellipsis bg-transparent text-base outline-none sm:text-[15px]"
             placeholder={t('pages.askPlaceholder')} aria-label={t('pages.askPlaceholder')} />
           <button className="flex size-10 items-center justify-center rounded-xl bg-brand text-white transition-opacity hover:opacity-90 disabled:opacity-40" disabled={busy || !text.trim()} aria-label={t('pages.send')}>
             <ArrowUp size={18} aria-hidden />
           </button>
         </form>
-        <p className="mx-auto mt-2 max-w-3xl text-center text-xs" style={{ color: 'var(--muted)' }}>{t('assistant.limits')}</p>
+        <p className="mx-auto mt-2 hidden max-w-3xl text-center text-xs sm:block" style={{ color: 'var(--muted)' }}>{t('assistant.limits')}</p>
+      </div>
+    </>
+  )
+
+  const chatList = (
+    <>
+      <button type="button" className={`${btnPrimary} w-full`} onClick={reset}>+ {t('pages.newChat')}</button>
+      <p className="mb-1 mt-4 px-2 text-xs font-semibold" style={{ color: 'var(--muted)' }}>{t('assistant.chats')}</p>
+      <div className="max-h-[50vh] space-y-0.5 overflow-y-auto">
+        {(sessions.data ?? []).length === 0 && <p className="px-2 py-2 text-xs" style={{ color: 'var(--muted)' }}>{t('assistant.noChats')}</p>}
+        {(sessions.data ?? []).map((c) => (
+          <div key={c.id} className={`group flex items-center gap-1 rounded-lg px-2 text-sm ${c.id === sid ? 'bg-brand/10 font-semibold' : 'hover:bg-brand/5'}`}>
+            <button type="button" className="min-h-11 min-w-0 flex-1 truncate text-left" onClick={() => open(c.id)}>{c.title}</button>
+            <button type="button" aria-label={t('assistant.delete', { title: c.title })} className="rounded p-2 opacity-50 hover:opacity-100 focus-visible:opacity-100 md:p-1.5 md:opacity-0 md:group-hover:opacity-70" onClick={() => remove(c.id)}><Trash2 size={14} aria-hidden /></button>
+          </div>
+        ))}
       </div>
     </>
   )
 
   const scope: [typeof BarChart3, string][] = [[BarChart3, t('assistant.scope.prices')], [TrendingUp, t('assistant.scope.forecasts')], [CloudSun, t('assistant.scope.weather')], [BookOpen, t('assistant.scope.guides')]]
   return (
-    <main className="mx-auto grid max-w-6xl gap-5 px-4 py-6 md:grid-cols-[250px_1fr]">
-      <aside className="order-2 h-fit min-w-0 rounded-2xl border p-3 md:order-1 md:sticky md:top-36" style={{ background: 'var(--card)', ...line }}>
-        <button type="button" className={`${btnPrimary} w-full`} onClick={reset}>+ {t('pages.newChat')}</button>
-        <p className="mb-1 mt-4 px-2 text-xs font-semibold" style={{ color: 'var(--muted)' }}>{t('assistant.chats')}</p>
-        <div className="max-h-40 space-y-0.5 overflow-y-auto md:max-h-[50vh]">
-          {(sessions.data ?? []).length === 0 && <p className="px-2 py-2 text-xs" style={{ color: 'var(--muted)' }}>{t('assistant.noChats')}</p>}
-          {(sessions.data ?? []).map((s) => (
-            <div key={s.id} className={`group flex items-center gap-1 rounded-lg px-2 text-sm ${s.id === sid ? 'bg-brand/10 font-semibold' : 'hover:bg-brand/5'}`}>
-              <button type="button" className="min-h-10 min-w-0 flex-1 truncate text-left" onClick={() => open(s.id)}>{s.title}</button>
-              <button type="button" aria-label={t('assistant.delete', { title: s.title })} className="rounded p-1.5 opacity-50 hover:opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-70" onClick={() => remove(s.id)}><Trash2 size={14} aria-hidden /></button>
-            </div>
-          ))}
-        </div>
-      </aside>
-      <section className="order-1 flex min-w-0 h-[calc(100dvh-13rem)] min-h-[560px] flex-col md:order-2 overflow-hidden rounded-2xl border shadow-sm" style={{ background: 'var(--card)', ...line }}>
-        <header className="relative flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-4 text-white" style={{ background: 'var(--forest-surface)' }}>
+    <main className="mx-auto grid max-w-6xl gap-5 px-3 py-3 sm:px-4 md:grid-cols-[250px_1fr] md:py-6">
+      <aside className="hidden h-fit min-w-0 rounded-2xl border p-3 md:sticky md:top-36 md:block" style={{ background: 'var(--card)', ...line }}>{chatList}</aside>
+      <section className="relative flex h-[calc(100dvh-11rem)] min-h-[440px] min-w-0 flex-col overflow-hidden rounded-2xl border shadow-sm md:h-[calc(100dvh-13rem)] md:min-h-[560px]" style={{ background: 'var(--card)', ...line }}>
+        <header className="relative flex items-center gap-x-3 gap-y-2 px-3.5 py-3 text-white sm:flex-wrap sm:gap-x-4 sm:px-5 sm:py-4" style={{ background: 'var(--forest-surface)' }}>
           <HeroPattern />
-          <span className="relative flex size-10 items-center justify-center rounded-full bg-white/10"><Sprout size={22} color="#84cc16" aria-hidden /></span>
+          <span className="relative flex size-8 shrink-0 items-center justify-center rounded-full bg-white/10 sm:size-10"><Sprout size={20} color="#84cc16" aria-hidden /></span>
           <div className="relative min-w-0 flex-1">
-            <h1 className="font-display text-lg font-extrabold leading-tight">{t('assistant.title')}</h1>
-            <p className="text-xs text-white/70">{t('assistant.subtitle')}</p>
+            <h1 className="truncate font-display text-base font-extrabold leading-tight sm:text-lg">{t('assistant.title')}</h1>
+            <p className="hidden text-xs text-white/70 sm:block">{t('assistant.subtitle')}</p>
           </div>
-          <ul className="relative flex flex-wrap gap-1.5">
+          <ul className="relative hidden flex-wrap gap-1.5 sm:flex">
             {scope.map(([Icon, label]) => <li key={label} className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-xs"><Icon size={12} aria-hidden />{label}</li>)}
             <li className="inline-flex items-center rounded-full border border-white/20 px-2.5 py-1 text-xs">{region.flag} {region.code} · {language.native}</li>
           </ul>
+          <button type="button" className="relative inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl bg-white/10 px-3 text-sm font-medium hover:bg-white/20 md:hidden"
+            aria-expanded={listOpen} aria-controls="chat-list-panel" onClick={() => setListOpen(!listOpen)}>
+            {listOpen ? <X size={16} aria-hidden /> : <History size={16} aria-hidden />}{t('assistant.chats')}
+          </button>
         </header>
+        {listOpen && (
+          <div id="chat-list-panel" className="absolute inset-x-0 bottom-0 top-[56px] z-20 overflow-y-auto p-3 md:hidden" style={{ background: 'var(--card)' }}>{chatList}</div>
+        )}
         {body}
       </section>
     </main>
