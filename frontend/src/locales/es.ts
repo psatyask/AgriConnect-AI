@@ -47,6 +47,7 @@ const es: Messages = {
       US: 'Paisaje agrícola de Estados Unidos (marcador de posición)',
     },
   },
+  news: {label: 'Noticias'},
   demo: {
     badge: 'DEMO',
     data: 'Datos de demostración',

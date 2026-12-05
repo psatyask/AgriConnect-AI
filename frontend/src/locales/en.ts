@@ -45,6 +45,7 @@ const en = {
       US: 'American farm landscape (placeholder)',
     },
   },
+  news: {label: 'News'},
   demo: {
     badge: 'DEMO',
     data: 'Demo data',
