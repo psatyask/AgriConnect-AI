@@ -77,7 +77,7 @@ _Q = [
     ("wx-3", "data", "Give me the forecast for Yuma, Arizona.", WEATHER),
     ("web-1", "data", "Any recent news affecting {a} supply?", WEB),
     ("web-2", "data", "Search for news on lettuce harvest conditions.", WEB),
-    ("web-3", "web", "What is organic farming and how do I start?", WEB),
+    ("web-3", "web", "What are the best apps for tracking expenses on a small farm?", WEB),   # not in the guides, so it must go to the web
     ("web-4", "web", "How much does it cost to start an organic vegetable farm?", WEB),
     # --- combined
     ("mix-1", "data", "What is the {a} price at {ma} and is there a forecast?", PRICE + FORECAST),
